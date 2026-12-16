@@ -127,7 +127,7 @@ export async function leaveGame(input: {
 // при выходе из FINISHED) в комнате не должно остаться никаких записей
 // попытки ни для одного участника — проверка идёт по всему gameId, а не только
 // по выходящему: модуль мог оставить записи чужих участников.
-async function assertNoGameRecords(
+export async function assertNoGameRecords(
   tx: TransactionClient,
   gameId: string,
   playerId?: string,

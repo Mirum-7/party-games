@@ -12,7 +12,7 @@ import {
   gameSyncReducer,
   shouldRefreshForRevision,
   type GameSyncState,
-} from "@/components/game/sync-reducer";
+} from "@/features/room/sync/sync-reducer";
 
 function makeGameState(revision: number, phase: GamePhase = "PLAYING"): GameStateResponse {
   const setup: SetupState | null =
@@ -94,6 +94,7 @@ function makeGameState(revision: number, phase: GamePhase = "PLAYING"): GameStat
       canEditSettings: false,
       canManagePlayers: false,
       canStart: false,
+      startBlockReason: null,
       canSubmitWord: false,
       canMarkGuessed: true,
       canFinish: false,
@@ -129,7 +130,7 @@ describe("gameSyncReducer", () => {
   test("connecting переводит статус в connecting, не трогая данные игры", () => {
     const game = makeGameState(1);
     const state: GameSyncState = {
-      game,
+      ...createGameSyncState(game),
       connectionStatus: "reconnecting",
       mutationPending: false,
       errorMessage: null,
@@ -141,26 +142,27 @@ describe("gameSyncReducer", () => {
     expect(next.game).toBe(game);
   });
 
-  test("open ставит connected и очищает ошибку соединения", () => {
+  test("open сохраняет ошибку до успешного получения состояния", () => {
     const game = makeGameState(1);
     const state: GameSyncState = {
-      game,
+      ...createGameSyncState(game),
       connectionStatus: "reconnecting",
       mutationPending: false,
+      refreshError: "Соединение прервано",
       errorMessage: "Соединение прервано",
     };
 
     const next = gameSyncReducer(state, { type: "open" });
 
     expect(next.connectionStatus).toBe("connected");
-    expect(next.errorMessage).toBeNull();
+    expect(next.errorMessage).toBe("Соединение прервано");
     expect(next.game).toBe(game);
   });
 
   test("disconnected ставит reconnecting и сохраняет данные игроков и игры", () => {
     const game = makeGameState(2);
     const state: GameSyncState = {
-      game,
+      ...createGameSyncState(game),
       connectionStatus: "connected",
       mutationPending: false,
       errorMessage: null,
@@ -206,9 +208,10 @@ describe("gameSyncReducer", () => {
   test("mutationStarted ставит pending и очищает прежнюю ошибку", () => {
     const game = makeGameState(2);
     const state: GameSyncState = {
-      game,
+      ...createGameSyncState(game),
       connectionStatus: "connected",
       mutationPending: false,
+      mutationError: "Прежняя ошибка",
       errorMessage: "Прежняя ошибка",
     };
 
@@ -221,9 +224,10 @@ describe("gameSyncReducer", () => {
 
   test("mutationSucceeded применяет возвращённый DTO и снимает pending и ошибку", () => {
     const state: GameSyncState = {
-      game: makeGameState(2),
+      ...createGameSyncState(makeGameState(2)),
       connectionStatus: "connected",
       mutationPending: true,
+      mutationError: "Предыдущий сбой",
       errorMessage: "Предыдущий сбой",
     };
     const confirmed = makeGameState(3);
@@ -237,7 +241,7 @@ describe("gameSyncReducer", () => {
 
   test("mutationSucceeded с равной ревизией применяет DTO и снимает pending и ошибку", () => {
     const state: GameSyncState = {
-      game: makeGameState(3),
+      ...createGameSyncState(makeGameState(3)),
       connectionStatus: "connected",
       mutationPending: true,
       errorMessage: null,
@@ -254,9 +258,10 @@ describe("gameSyncReducer", () => {
   test("mutationSucceeded с устаревшей ревизией сохраняет игру и статус, но снимает pending и ошибку", () => {
     const game = makeGameState(5);
     const state: GameSyncState = {
-      game,
+      ...createGameSyncState(game),
       connectionStatus: "reconnecting",
       mutationPending: true,
+      mutationError: "Предыдущий сбой",
       errorMessage: "Предыдущий сбой",
     };
     const stale = makeGameState(4);
@@ -272,7 +277,7 @@ describe("gameSyncReducer", () => {
   test("mutationFailed снимает pending, сохраняет последнее удачное состояние и сообщает ошибку", () => {
     const game = makeGameState(5);
     const state: GameSyncState = {
-      game,
+      ...createGameSyncState(game),
       connectionStatus: "connected",
       mutationPending: true,
       errorMessage: null,
@@ -291,7 +296,7 @@ describe("gameSyncReducer", () => {
   test("refreshFailed сохраняет последнее удачное состояние и показывает переданное сообщение", () => {
     const game = makeGameState(5);
     const state: GameSyncState = {
-      game,
+      ...createGameSyncState(game),
       connectionStatus: "connected",
       mutationPending: false,
       errorMessage: null,
@@ -304,4 +309,17 @@ describe("gameSyncReducer", () => {
     expect(next.errorMessage).toBe(message);
     expect(next.connectionStatus).toBe("connected");
   });
+});
+
+test("успешный refresh очищает только свою ошибку, а ошибку действия можно закрыть", () => {
+  const state = createGameSyncState(makeGameState(3));
+  const failed = gameSyncReducer(state, { type: "mutationFailed", message: "Нет прав" });
+  const both = gameSyncReducer(failed, { type: "refreshFailed", message: "Нет сети" });
+  expect(both.errorMessage).toBe("Нет прав");
+  expect(gameSyncReducer(both, { type: "dismissError" }).errorMessage).toBe("Нет сети");
+  const connected = gameSyncReducer(both, { type: "open" });
+  const updated = gameSyncReducer(connected, { type: "stateReceived", game: makeGameState(3) });
+  expect(updated.refreshError).toBeNull();
+  expect(updated.errorMessage).toBe("Нет прав");
+  expect(gameSyncReducer(updated, { type: "dismissError" }).errorMessage).toBeNull();
 });

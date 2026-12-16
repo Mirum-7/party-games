@@ -1,50 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 
-import { useGameState } from "@/components/game/use-game-state";
+import { subscribeToResume, useGameState } from "@/features/room/hooks/use-game-state";
 import type { GameStateResponse } from "@/shared/contracts/game";
-
-function makeGameState(revision: number): GameStateResponse {
-  return {
-    game: {
-      code: "K7Q2",
-      type: "WORD_CHAIN",
-      phase: "PLAYING",
-      revision,
-      minPlayers: 3,
-      maxPlayers: 12,
-      settings: { hideTargetNamesDuringSetup: true },
-      startedAt: "2026-11-22T10:00:00.000Z",
-      playingStartedAt: "2026-11-22T10:05:00.000Z",
-      finishedAt: null,
-    },
-    viewer: { playerId: "player-1" },
-    players: [
-      {
-        id: "player-1",
-        name: "Маша",
-        isHost: true,
-        isReady: true,
-        hasSubmittedWord: true,
-        hasGuessed: false,
-      },
-    ],
-    setup: null,
-    hints: null,
-    results: null,
-    capabilities: {
-      canEditSettings: false,
-      canManagePlayers: false,
-      canStart: false,
-      canSubmitWord: false,
-      canMarkGuessed: true,
-      canFinish: false,
-      canCancel: false,
-      canRestart: false,
-      canLeave: true,
-    },
-  };
-}
+import { makeGameState } from "./playing-fixture";
 
 function Consumer({ code, initialState }: { code: string; initialState: GameStateResponse }) {
   const state = useGameState(code, initialState);
@@ -74,4 +33,21 @@ describe("useGameState SSR", () => {
 
     expect(first).toBe(second);
   });
+});
+
+test("возврат на страницу, online и pageshow запрашивают снимок до отписки", () => {
+  const page = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { visibilityState: "hidden" as DocumentVisibilityState });
+  let calls = 0;
+  const unsubscribe = subscribeToResume(() => { calls++; }, page, doc);
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(calls).toBe(0);
+  doc.visibilityState = "visible";
+  for (const active of [true, false]) {
+    if (!active) unsubscribe();
+    doc.dispatchEvent(new Event("visibilitychange"));
+    page.dispatchEvent(new Event("online"));
+    page.dispatchEvent(new Event("pageshow"));
+    expect(calls).toBe(3);
+  }
 });

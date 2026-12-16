@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 
-import { normalizeInviteCode } from "@/components/game/join-form";
+import { normalizeInviteCode } from "@/features/home/components/join-form";
 
 // Фокусные SSR-тесты разметки домашней страницы и чистых хелперов.
 // E2E-facing contract: создание комнаты и подключение по коду используют одно
@@ -11,10 +11,10 @@ mock.module("next/navigation", () => ({
   useRouter: () => ({ push: () => Promise.resolve(true) }),
 }));
 
-const { default: HomePage } = await import("@/app/page");
+const { HomeFormsFlow } = await import("@/features/home/components/home-forms");
 
 function renderHomeForms() {
-  return renderToString(<HomePage />);
+  return renderToString(<HomeFormsFlow />);
 }
 
 describe("HomeForms", () => {
@@ -22,20 +22,24 @@ describe("HomeForms", () => {
     const html = renderHomeForms();
     expect(html.match(/id="player-name"/g)).toHaveLength(1);
     expect(html).toContain("Создать комнату");
-    expect(html).toContain("Подключиться по коду");
+    expect(html).toContain("Войти по коду");
     expect(html).toContain("Загадывайте слова друзьям");
-    // Два независимых формуляра, чтобы операции не смешивались.
-    expect(html.match(/<form/g)).toHaveLength(2);
+    expect(html.match(/<form/g)).toHaveLength(1);
+    expect(html).toMatch(/<button[^>]*aria-haspopup="dialog"[^>]*>Войти по коду/);
   });
 
-  test("поля имени и кода имеют постоянные связанные label", () => {
+  test("подпись связана с полем имени, код вводится в диалоге", () => {
     const html = renderHomeForms();
     expect(html).toContain("Ваше имя");
-    expect(html).toContain("Код приглашения");
     expect(html).toMatch(/<label[^>]*for="player-name"/);
-    expect(html).toMatch(/<label[^>]*for=/);
-    expect(html).toMatch(/id="player-name"/);
-    expect(html).toMatch(/id="[^"]*code"/);
+    expect(html).not.toContain('id="join-code"');
+  });
+
+  test("действующему участнику предлагается вернуться в свою комнату", () => {
+    const html = renderToString(<HomeFormsFlow current="K7Q2MN" />);
+    expect(html).toContain('href="/game/K7Q2MN"');
+    expect(html).toContain("Вернуться в игру");
+    expect(renderHomeForms()).not.toContain("Вернуться в игру");
   });
 
   test("основные контролы имеют touch-таргет не менее 44px", () => {
@@ -57,7 +61,7 @@ describe("HomeForms", () => {
       /<button[^>]*data-variant="default"[^>]*>Создать комнату<\/button>/,
     );
     expect(html).toMatch(
-      /<button[^>]*data-variant="secondary"[^>]*>Подключиться<\/button>/,
+      /<button[^>]*data-variant="secondary"[^>]*>Войти по коду<\/button>/,
     );
   });
 });

@@ -1,3 +1,4 @@
+import { watchConsole } from "./watch-console";
 import { expect, test, type Page } from "@playwright/test";
 
 import { newBrowserContext } from "./helpers";
@@ -6,19 +7,6 @@ import { newBrowserContext } from "./helpers";
 // контекста. Проверяет серверный рендер комнаты по cookie, форму входа с
 // предзаполненным кодом, синхронизацию готовности через SSE, перезагрузку
 // с сохранением личности, выход (204 → возврат на главную) и узкий экран.
-
-function watchConsole(page: Page, errors: string[]): void {
-  page.on("console", (message) => {
-    if (message.type() !== "error") return;
-    // Браузер сам логирует неуспешные fetch как "Failed to load resource":
-    // ожидаемые API-ошибки (409 NAME_TAKEN и т.п.) утверждениями на UI.
-    if (message.text().startsWith("Failed to load resource")) return;
-    errors.push(message.text());
-  });
-  page.on("pageerror", (error) => {
-    errors.push(String(error));
-  });
-}
 
 async function createGameViaUi(host: Page, name: string): Promise<string> {
   await host.goto("/");
@@ -45,7 +33,7 @@ test("лобби: вход по коду, синхронизация готов�
     const code = await createGameViaUi(host, "Маша");
     await expect(host.getByText("Участники (1/12)")).toBeVisible();
     await expect(host.getByText("Маша", { exact: true })).toBeVisible();
-    await expect(host.getByText("Хост")).toBeVisible();
+    await expect(host.getByText("Ведущий")).toBeVisible();
 
     // Гость открывает комнату без cookie: предзаполненная форма входа.
     await guest.goto(`/game/${code}`);
@@ -119,7 +107,7 @@ test("лобби: кнопка копирования записывает то�
 
   try {
     const code = await createGameViaUi(page, "Маша");
-    await page.getByRole("button", { name: "Скопировать приглашение" }).click();
+    await page.getByRole("button", { name: "Скопировать код" }).click();
 
     await expect(page.locator("html")).toHaveAttribute("data-copied-text", code);
     await expect(page.getByRole("button", { name: "Код скопирован" })).toBeVisible();
@@ -148,12 +136,12 @@ test("лобби: отказ доступа к буферу обмена пок�
 
   try {
     await createGameViaUi(page, "Маша");
-    await page.getByRole("button", { name: "Скопировать приглашение" }).click();
+    await page.getByRole("button", { name: "Скопировать код" }).click();
 
     await expect(
       page.getByRole("alert").filter({ hasText: "Не удалось скопировать приглашение" }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Скопировать приглашение" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Скопировать код" })).toBeVisible();
     expect(consoleErrors).toEqual([]);
   } finally {
     await context.close();
@@ -254,7 +242,7 @@ test("лобби: хост удаляет участника из его стр�
     await expect(host.getByText("Участники (2/12)")).toBeVisible();
 
     // Подтверждение исключает Петю; у гостя членство потеряно — персональный
-    // /state отвечает 403, клиент показывает баннер обновления состояния.
+    // /state отвечает ошибкой доступа, клиент закрывает игровой экран.
     await kickButton.click();
     await host
       .getByRole("alertdialog")
@@ -262,9 +250,8 @@ test("лобби: хост удаляет участника из его стр�
       .click();
     await expect(host.getByText("Участники (1/12)")).toBeVisible();
     await expect(host.getByText("Петя", { exact: true })).toHaveCount(0);
-    await expect(
-      guest.getByRole("alert").filter({ hasText: "Не удалось обновить состояние игры" }),
-    ).toBeVisible();
+    await expect(guest.getByRole("heading", { name: "Комната недоступна" })).toBeVisible();
+    await expect(guest.getByRole("link", { name: "В главное меню" })).toBeVisible();
 
     // Исключённый по прежнему коду входит как новый игрок.
     await guest.reload();

@@ -18,7 +18,7 @@ type RouteContext = { params: Promise<{ code: string }> };
 
 export async function POST(request: Request, context: RouteContext): Promise<Response> {
   const { code } = await context.params;
-  return handleGameApi(async () => {
+  return handleGameApi(request, async () => {
     limitGameRoute(request, "mutation", "POST /api/v1/games/{code}/leave");
     requireOrigin(request, getAppOrigin());
     await requireEmptyBody(request);

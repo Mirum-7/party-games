@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 
-import { ConnectionIndicator } from "@/components/game/connection-indicator";
-import type { ConnectionStatus } from "@/components/game/sync-reducer";
+import { ConnectionIndicator } from "@/features/room/components/connection-indicator";
+import type { ConnectionStatus } from "@/features/room/sync/sync-reducer";
 import type { GameStateResponse } from "@/shared/contracts/game";
 
 // Регрессия: канонический ConnectionStatus из sync-reducer должен
@@ -10,8 +10,8 @@ import type { GameStateResponse } from "@/shared/contracts/game";
 
 const STATUSES: Array<{ status: ConnectionStatus; label: string }> = [
   { status: "connecting", label: "Подключение…" },
-  { status: "connected", label: "Подключено" },
-  { status: "reconnecting", label: "Переподключение…" },
+  { status: "connected", label: "В сети" },
+  { status: "reconnecting", label: "Восстанавливаем соединение…" },
 ];
 
 function makeState(): GameStateResponse {
@@ -40,6 +40,7 @@ function makeState(): GameStateResponse {
     capabilities: {
       canEditSettings: true,
       canManagePlayers: true,
+      startBlockReason: null,
       canStart: true,
       canSubmitWord: false,
       canMarkGuessed: false,
@@ -92,7 +93,7 @@ describe("ConnectionIndicator с каноническим ConnectionStatus", () 
 describe("GameRoomView принимает каждый канонический статус", () => {
   for (const { status, label } of STATUSES) {
     test(`показывает «${label}» для статуса ${status}`, async () => {
-      const { GameRoomView } = await import("@/components/game/game-room");
+      const { GameRoomView } = await import("@/features/room/components/game-room");
       const html = renderToString(
         <GameRoomView
           game={makeState()}

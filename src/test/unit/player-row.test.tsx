@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 
-import { PlayerRow } from "@/components/game/player-row";
+import { avatarSlots } from "@/features/room/components/avatar";
+import { PlayerRow } from "@/features/room/components/player-row";
 import { Badge } from "@/components/ui/badge";
 import type { PlayerSummary } from "@/shared/contracts/game";
 
@@ -17,19 +18,14 @@ function makePlayer(overrides: Partial<PlayerSummary> = {}): PlayerSummary {
   };
 }
 
-function avatarClassOf(html: string): string {
-  const match = html.match(/class="([^"]*rounded-full[^"]*)"/);
+function avatarOf(html: string): string {
+  const match = html.match(/<svg .*?<\/svg>/);
   if (!match) throw new Error("аватар не найден в разметке");
-  return match[1];
-}
-
-function avatarTextOf(html: string): string | null {
-  const match = html.match(/aria-hidden="true"[^>]*>([^<]*)</);
-  return match ? match[1] : null;
+  return match[0];
 }
 
 describe("PlayerRow", () => {
-  test("рендерит имя, «Хост», «Вы» и текст статуса", () => {
+  test("рендерит имя, «Ведущий», «Вы» и текст статуса", () => {
     const html = renderToString(
       <PlayerRow
         player={makePlayer()}
@@ -38,7 +34,7 @@ describe("PlayerRow", () => {
       />,
     );
     expect(html).toContain("Маша");
-    expect(html).toContain("Хост");
+    expect(html).toContain("Ведущий");
     expect(html).toContain("Вы");
     // Статус виден как текст, без опоры на цветовой класс.
     expect(html).toContain("Готов");
@@ -84,33 +80,40 @@ describe("PlayerRow", () => {
     expect(wrapperClass).toContain("size-11");
   });
 
-  test("цвет аватара определяется только player.id", () => {
+  test("переименование игрока не меняет аватар", () => {
     const first = renderToString(
       <PlayerRow player={makePlayer({ name: "Маша" })} isViewer={false} status={null} />,
     );
     const second = renderToString(
       <PlayerRow player={makePlayer({ name: "Совсем другое имя" })} isViewer={false} status={null} />,
     );
-    expect(avatarClassOf(first)).toBe(avatarClassOf(second));
+    expect(avatarOf(first)).toBe(avatarOf(second));
   });
 
-  test("аватар — первая буква имени без пробелов; Unicode-символы целы", () => {
-    const trimmed = renderToString(
-      <PlayerRow player={makePlayer({ name: "   Маша" })} isViewer={false} status={null} />,
-    );
-    expect(avatarTextOf(trimmed)).toBe("М");
-    const emoji = renderToString(
+  test("аватар декоративный, Unicode-имя отображается целиком", () => {
+    const html = renderToString(
       <PlayerRow player={makePlayer({ name: "😀 Улыбка" })} isViewer={false} status={null} />,
     );
-    expect(avatarTextOf(emoji)).toBe("😀");
+    expect(html).toContain("😀 Улыбка");
+    expect(avatarOf(html)).toContain('aria-hidden="true"');
   });
 
-  test("не показывает «Вы» чужому игроку и «Хост» не-хосту", () => {
+  test("аватары уникальны даже при коллизиях и стабильны при добавлении игроков", () => {
+    const players = Array.from({ length: 12 }, (_, i) => ({ id: String.fromCharCode(65 + i * 12) }));
+    const slots = avatarSlots(players);
+    expect(new Set(slots.values()).size).toBe(12);
+    expect(avatarSlots(players)).toEqual(slots);
+    for (const [id, slot] of avatarSlots(players.slice(0, 6))) {
+      expect(slots.get(id)).toBe(slot);
+    }
+  });
+
+  test("не показывает «Вы» чужому игроку и «Ведущий» не-хосту", () => {
     const html = renderToString(
       <PlayerRow player={makePlayer({ isHost: false })} isViewer={false} status={null} />,
     );
     expect(html).not.toContain("Вы");
-    expect(html).not.toContain("Хост");
+    expect(html).not.toContain("Ведущий");
   });
 
   test("строка имеет минимальную сенсорную высоту", () => {

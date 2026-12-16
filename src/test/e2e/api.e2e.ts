@@ -48,6 +48,7 @@ test("POST /games: 201, персональный DTO и защищённая coo
   expect(state.capabilities).toMatchObject({
     canEditSettings: true,
     canManagePlayers: true,
+    startBlockReason: "NOT_ENOUGH_PLAYERS",
     canStart: false,
     canSubmitWord: false,
     canMarkGuessed: false,

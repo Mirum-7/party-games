@@ -1,33 +1,35 @@
 @import "tailwindcss";
+@import "@fontsource-variable/manrope";
+@custom-variant dark (&:where(.dark, .dark *));
 @import "tw-animate-css";
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.969 0.016 293.756);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --radius: 15px;
+  --background: #f6f5fd;
+  --foreground: #201c38;
+  --card: #fff;
+  --card-foreground: #201c38;
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
   /* violet-700: пара primary/primary-foreground подобрана под WCAG AA для белого text-sm. */
-  --primary: oklch(0.48 0.26 293);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
+  --primary: #6539e8;
+  --primary-foreground: #fff;
+  --secondary: #ebe6ff;
+  --secondary-foreground: #44289c;
   --muted: oklch(0.97 0 0);
   /* Затемнён для читаемости на светлом фоне и белых карточках; соответствует WCAG AA. */
-  --muted-foreground: oklch(0.5 0 0);
+  --muted-foreground: #69667e;
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   /* Затемнён для читаемости на светлом фоне и белых карточках; соответствует WCAG AA. */
   --destructive: oklch(0.53 0.23 27.3);
-  --success: oklch(0.508 0.118 165.612);
+  --success: #00795b;
   --success-foreground: oklch(0.985 0 0);
   --warning: oklch(0.769 0.188 70.08);
   --warning-foreground: oklch(0.279 0.077 45.635);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: #e6e3f0;
+  --input: #bbb6d1;
+  --ring: #6539e8;
 }
 
 .dark {
@@ -104,4 +106,262 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+:root {
+  --mint: #ddf8ed;
+  --brand: #6539e8;
+  --gold: #ffce59;
+  --pink: #ffa9b1;
+  color-scheme: light;
+}
+.dark {
+  --mint: #16483d;
+  --background: #201e2e;
+  --card: #302d43;
+  --muted-foreground: #c0bbd4;
+  color-scheme: dark;
+}
+body {
+  font:
+    500 16px/1.45 "Manrope Variable",
+    system-ui,
+    sans-serif;
+}
+main {
+  padding-top: max(env(safe-area-inset-top), 16px);
+  padding-bottom: max(env(safe-area-inset-bottom), 16px);
+}
+h1,
+h2,
+h3 {
+  overflow-wrap: anywhere;
+  letter-spacing: -0.04em;
+}
+main h1 {
+  font-weight: 800;
+  font-size: 28px;
+  line-height: 1.2;
+}
+main h2,
+[data-slot="card-title"] {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.game-button,
+[data-slot="input"] {
+  height: auto;
+  min-height: 44px;
+  font-weight: 700;
+  white-space: normal;
+}
+[data-slot="input"] {
+  min-height: 52px;
+  font-weight: 500;
+  font-size: 16px;
+  background: var(--card);
+}
+.game-button:is([data-variant="default"], [data-variant="success"]) {
+  min-height: 52px;
+  font-size: 16px;
+  font-weight: 800;
+  box-shadow: 0 3px 0 color-mix(in srgb, currentColor 10%, #251354);
+}
+.game-button[data-variant="default"]:hover {
+  background: #5128cc;
+  color: white;
+}
+button:not(:disabled) {
+  cursor: pointer;
+  transition:
+    transform 0.1s,
+    background-color 0.15s;
+}
+button:not(:disabled):active {
+  transform: scale(0.98);
+}
+:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+[data-slot="badge"] {
+  font-weight: 700;
+  white-space: normal;
+}
+[data-slot="badge"][data-variant="success"] {
+  color: var(--success);
+  background: var(--mint);
+  animation: pop 0.18s;
+}
+[data-slot="badge"][data-variant="warning"] {
+  background: #fff1ce;
+  color: #774315;
+}
+[data-slot="card"],
+.sheet {
+  background: var(--card);
+  border: 0;
+  border-radius: 21px;
+  box-shadow: 0 2px 6px #21114409;
+  padding: 16px;
+  gap: 12px;
+}
+[data-slot="card-content"],
+[data-slot="card-header"] {
+  padding: 0;
+}
+.ticket {
+  background: var(--brand);
+  border-radius: 21px;
+  color: white;
+  position: relative;
+  overflow: hidden;
+  padding: 18px;
+}
+.ticket .art {
+  position: absolute;
+  width: 37%;
+  right: 0;
+  top: 2px;
+  transform: rotate(9deg);
+  pointer-events: none;
+}
+.ticket button {
+  background: white;
+  color: #392570;
+  position: relative;
+}
+.ticket button:hover {
+  background: #efeaff;
+}
+.ticket button:focus-visible {
+  outline-color: var(--gold);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+}
+.brand i {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 26px;
+  background: var(--brand);
+  color: white;
+  font-style: normal;
+  border-radius: 10px 10px 10px 2px;
+  transform: rotate(-7deg);
+  box-shadow: 3px 3px 0 var(--gold);
+}
+.actionbar {
+  position: sticky;
+  bottom: 0;
+  background: var(--background);
+  padding: 10px 0 max(12px, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 9px;
+  z-index: 5;
+  box-shadow: 0 -10px 15px var(--background);
+  margin-top: auto;
+}
+.game-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+  min-width: 0;
+  animation: enter 0.2s;
+}
+.roster {
+  padding: 3px 12px;
+}
+.roster li {
+  animation: enter 0.2s;
+  min-height: 59px;
+}
+.roster li + li {
+  border-top: 1px solid var(--border);
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@keyframes pop {
+  from {
+    transform: scale(0.92);
+  }
+}
+@keyframes sprinkle {
+  from {
+    transform: translateY(-20px) rotate(0);
+  }
+  to {
+    transform: translateY(180px) rotate(500deg);
+    opacity: 0;
+  }
+}
+@media (max-height: 480px) {
+  .actionbar {
+    position: static;
+  }
+}
+.invitation .art {
+  width: 30%;
+  top: 0;
+  right: 9px;
+  max-width: 100px;
+}
+progress {
+  appearance: none;
+  background: var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar {
+  background: var(--border);
+}
+progress::-webkit-progress-value {
+  background: var(--primary);
+  transition: width 0.2s;
+}
+progress::-moz-progress-bar {
+  background: var(--primary);
+}
+#hide-targets-switch {
+  height: 26px;
+  width: 48px;
+}
+#hide-targets-switch [data-slot="switch-thumb"] {
+  width: 24px;
+  height: 24px;
+}
+.game-button:disabled {
+  opacity: 1;
+  color: var(--muted-foreground);
+  background: var(--border);
+  box-shadow: none;
+}
+.game-button:disabled[data-variant="secondary"] {
+  background: var(--border);
+}
+.game-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.guess-success {
+  animation: pop 0.35s;
+}
+input[readonly]#word-input {
+  font-size: 20px;
+  font-weight: 800;
+  border-color: transparent;
+  background: var(--mint);
+  animation: pop 0.25s;
 }

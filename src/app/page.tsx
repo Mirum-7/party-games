@@ -1,15 +1,8 @@
-import { HomeFormsFlow } from "@/components/game/home-forms";
+import { HomeFormsFlow } from "@/features/home/components/home-forms";
+import { currentRoom } from "@/server/core/auth/current-room";
+import { getOptionalPlayerId } from "@/server/core/auth/session";
 
-export default function HomePage() {
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-stretch justify-center gap-6 p-4">
-      <div className="flex flex-col gap-1 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">Words Game</h1>
-        <p className="text-muted-foreground">
-          Загадывайте слова друзьям, объясняйте вживую и угадывайте своё.
-        </p>
-      </div>
-      <HomeFormsFlow />
-    </main>
-  );
+export default async function HomePage() {
+  const current = await currentRoom(await getOptionalPlayerId());
+  return <HomeFormsFlow current={current} />;
 }

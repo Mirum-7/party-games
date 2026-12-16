@@ -1,3 +1,4 @@
+import { watchConsole } from "./watch-console";
 import { expect, test, type Page } from "@playwright/test";
 
 import { newBrowserContext } from "./helpers";
@@ -8,19 +9,6 @@ import { newBrowserContext } from "./helpers";
 // общее поле #player-name над обеими операциями: серверные fieldErrors.name
 // показываются у него, ошибки кода — в карточке подключения. Комнатная форма
 // входа (lobby.e2e.ts) показывает свои ошибки отдельно.
-
-function watchConsole(page: Page, errors: string[]): void {
-  page.on("console", (message) => {
-    if (message.type() !== "error") return;
-    // Браузер сам логирует неуспешные fetch как "Failed to load resource":
-    // ожидаемые API-ошибки (404 GAME_NOT_FOUND, 409 NAME_TAKEN) утверждаются на UI.
-    if (message.text().startsWith("Failed to load resource")) return;
-    errors.push(message.text());
-  });
-  page.on("pageerror", (error) => {
-    errors.push(String(error));
-  });
-}
 
 async function createGameViaUi(host: Page, name: string): Promise<string> {
   await host.goto("/");
@@ -47,17 +35,16 @@ test("главная: ошибки подключения по коду пока
     const code = await createGameViaUi(host, "Маша");
 
     await guest.goto("/");
-    // Общее поле имени над обеими операциями; код — в карточке подключения.
-    const nameInput = guest.getByLabel("Ваше имя");
-    const joinSection = guest.locator("section", {
-      has: guest.getByRole("heading", { name: "Подключиться по коду" }),
-    });
+    await guest.locator("#player-name").fill("Петя");
+    await guest.getByRole("button", { name: "Войти по коду" }).click();
+    const joinSection = guest.getByRole("dialog", { name: "Подключиться по коду" });
+    const nameInput = joinSection.locator("#player-name");
+    await expect(nameInput).toHaveValue("Петя");
     const codeInput = joinSection.getByLabel("Код приглашения");
     const joinButton = joinSection.getByRole("button", { name: "Подключиться" });
     await expect(joinButton).toBeVisible();
 
     // Неизвестный код: серверная ошибка показывается в карточке подключения.
-    await nameInput.fill("Петя");
     await codeInput.fill("ZZZZ99");
     await joinButton.click();
     await expect(
@@ -75,7 +62,7 @@ test("главная: ошибки подключения по коду пока
     await nameInput.fill("Маша");
     await codeInput.fill(code);
     await joinButton.click();
-    const nameField = guest.locator("div").filter({ has: guest.locator("#player-name") });
+    const nameField = nameInput.locator("..");
     await expect(
       nameField.getByRole("alert").filter({ hasText: "Выберите другое имя" }),
       "полевое сообщение об ошибке имени показывается у общего поля имени",

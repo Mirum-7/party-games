@@ -1,3 +1,4 @@
+import { metrics } from "@/server/monitoring";
 import type { GameRealtime } from "./types";
 
 export const GAME_EVENTS_RETRY_LINE = "retry: 3000\n\n";
@@ -30,6 +31,7 @@ export function createGameEventsStream(options: CreateGameEventsStreamOptions): 
   const shutdown = (): void => {
     if (cancelled) return;
     cancelled = true;
+    metrics().sseClose();
     unsubscribe?.();
     unsubscribe = null;
     if (heartbeat !== null) {
@@ -70,6 +72,7 @@ export function createGameEventsStream(options: CreateGameEventsStreamOptions): 
       unsubscribe = realtime.subscribe(gameId, (revision) => {
         safeEnqueue(frameRevision(revision));
       });
+      metrics().sseOpen();
       if (signal !== undefined) {
         if (signal.aborted) {
           closeQuietly();

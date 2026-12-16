@@ -5,14 +5,14 @@ import {
   formatDuration,
   normalizeWordInput,
   wordInputError,
-} from "@/components/game/word-chain/helpers";
-import { HintList } from "@/components/game/word-chain/hint-list";
+} from "@/features/word-chain/helpers/helpers";
+import { HintList } from "@/features/word-chain/components/hint-list";
 import {
   FinalResults,
   type FinalResultsProps,
-} from "@/components/game/word-chain/final-results";
-import { PlayingRoom } from "@/components/game/word-chain/playing-room";
-import { WordSetup } from "@/components/game/word-chain/word-setup";
+} from "@/features/word-chain/screens/final-results";
+import { PlayingRoom } from "@/features/word-chain/screens/playing-room";
+import { WordSetup } from "@/features/word-chain/screens/word-setup";
 import type {
   GameStateResponse,
   HintItem,
@@ -55,6 +55,7 @@ function baseState(phase: GameStateResponse["game"]["phase"]): GameStateResponse
     capabilities: {
       canEditSettings: false,
       canManagePlayers: false,
+      startBlockReason: null,
       canStart: false,
       canSubmitWord: false,
       canMarkGuessed: false,
@@ -209,6 +210,10 @@ describe("WordSetup", () => {
     expect(html).toContain("Слова сохранены: 2 из 3");
     expect(html).toContain("пи жама");
     expect(html).toContain('value="пи жама"');
+    expect(html).toMatch(/<input[^>]*readonly=""/i);
+    expect(html).toContain("Изменить слово");
+    expect(html).not.toContain("Сохранить слово");
+    expect(html).toContain("Ждём остальных игроков");
   });
 
   test("в карточке ровно одна подсказка «От 1 до 80 символов. Слово можно изменить до начала игры.»", () => {
@@ -237,6 +242,7 @@ describe("WordSetup", () => {
       ),
     );
     expect(readonly).toMatch(/<input[^>]*disabled=""/);
+    expect(readonly).toMatch(/<button[^>]*disabled=""[^>]*>Изменить слово/);
   });
 
   test("факты ожидания показаны через статусы строк без чужих слов", () => {
@@ -287,6 +293,7 @@ describe("WordSetup", () => {
       setupState({ target: { id: "p2", name: "Петя" }, targetHidden: false, word: null }),
     );
     expect(html).toContain('for="word-input"');
+    expect(html).not.toContain('name="word"');
     expect(html).toContain('type="submit"');
     expect(html).toContain("min-h-11");
     expect(html).toContain("focus-visible");
@@ -294,12 +301,12 @@ describe("WordSetup", () => {
 });
 
 describe("HintList", () => {
-  test("стилистика: пара author→target вторична (text-xs muted), слово крупное с переносом", () => {
+  test("стилистика: пара author→target вторична (text-sm muted), слово крупное с переносом", () => {
     const html = renderToString(
       <HintList viewerPlayerId={VIEWER_ID} hints={playingHints()} prioritizeViewer />,
     );
-    expect(html).toMatch(/class="block truncate text-xs text-muted-foreground"/);
-    expect(html).toMatch(/class="block break-words text-base font-medium"/);
+    expect(html).toMatch(/class="block text-sm text-muted-foreground"/);
+    expect(html).toMatch(/class="block break-words text-xl font-bold"/);
     expect(html).not.toContain(OWN_SECRET);
   });
 
@@ -332,17 +339,17 @@ describe("HintList", () => {
     expect(html).not.toContain(OWN_SECRET);
   });
 
-  test("prioritizeViewer: скрытое слово зрителя — warning-фон, Lock и «Ваше слово скрыто»", () => {
+  test("prioritizeViewer: скрытое слово зрителя — акцентный фон, Lock и «Ваше слово скрыто»", () => {
     const html = renderToString(
       <HintList viewerPlayerId={VIEWER_ID} hints={playingHints()} prioritizeViewer />,
     );
     expect(html).toContain("Ваше слово скрыто");
     expect(html).toContain("lucide-lock");
-    expect(html).toContain("bg-warning");
+    expect(html).toContain("ticket");
     expect(html).not.toContain(OWN_SECRET);
   });
 
-  test("prioritizeViewer: раскрытое слово зрителя показано, warning-состояния нет", () => {
+  test("prioritizeViewer: раскрытое слово зрителя показано, акцентного фона нет", () => {
     const hints = playingHints().map((item) =>
       item.assignmentId === "a3" ? { ...item, word: OWN_SECRET, wordHidden: false } : item,
     );
@@ -351,7 +358,7 @@ describe("HintList", () => {
     );
     expect(html).toContain(OWN_SECRET);
     expect(html).not.toContain("Ваше слово скрыто");
-    expect(html).not.toContain("bg-warning");
+    expect(html).not.toContain("ticket");
   });
 
   test("в FINISHED раскрыты все слова, включая собственное", () => {
@@ -476,7 +483,7 @@ describe("FinalResults", () => {
         result({ playerId: "p2", name: "Петя", place: null, score: 0, durationMs: null }),
       ]),
     );
-    expect(html).toContain("Игра завершена");
+    expect(html).toContain("Итоги игры");
     expect(html).toContain("Результаты");
     expect(html).toContain("1 место");
     expect(html).toContain("Маша");
@@ -507,9 +514,9 @@ describe("FinalResults", () => {
     );
     expect(withWinner).toContain("Победитель");
     expect(withWinner).toContain("lucide-trophy");
-    expect(withWinner).toContain("bg-amber-50 py-0");
-    expect(withWinner).toContain("gap-3 py-3");
-    expect(withWinner).not.toContain("pt-6");
+    expect(withWinner).toContain("sprinkle 1.8s");
+    expect(withWinner).toContain("motion-reduce:hidden");
+    expect(withWinner).toContain("Поделиться результатами");
     expect(withWinner).toMatch(/>Вы</);
     expect(withWinner).not.toContain("(вы)");
 
@@ -519,12 +526,14 @@ describe("FinalResults", () => {
         result({ playerId: "p2", name: "Петя", place: null, score: 0, durationMs: null }),
       ]),
     );
-    expect(noWinner).toContain("Игра завершена");
+    expect(noWinner).toContain("Итоги игры");
     expect(noWinner).not.toContain("Победитель");
     expect(noWinner).not.toContain("lucide-trophy");
+    expect(noWinner).toContain("Никто не угадал");
+    expect(noWinner).not.toContain("sprinkle");
   });
 
-  test("хост видит рестарт с подтверждением, действия выше рейтинга, выход доступен", () => {
+  test("ведущий видит рестарт с подтверждением, действия ниже рейтинга, выход доступен", () => {
     const html = renderFinal(
       finishedState(
         [
@@ -535,13 +544,13 @@ describe("FinalResults", () => {
     );
     expect(html).toContain("Сыграть ещё с этим составом");
     expect(html).toMatch(/aria-haspopup="dialog"/);
-    expect(html.indexOf("Сыграть ещё с этим составом")).toBeLessThan(
+    expect(html.indexOf("Сыграть ещё с этим составом")).toBeGreaterThan(
       html.indexOf("Результаты"),
     );
     expect(html).toContain("В главное меню");
   });
 
-  test("не-хост вместо рестарта видит пояснение хоста и выход в главное меню", () => {
+  test("гость вместо рестарта видит пояснение и выход в главное меню", () => {
     const html = renderFinal(
       finishedState(
         [
@@ -551,11 +560,11 @@ describe("FinalResults", () => {
       ),
     );
     expect(html).not.toContain("Сыграть ещё с этим составом");
-    expect(html).toContain("Хост может вернуть всех в лобби для нового раунда");
+    expect(html).toContain("Ведущий может вернуть всех в лобби для нового раунда");
     expect(html).toContain("В главное меню");
   });
 
-  test("строка зрителя выделена primary-рамкой и бейджем «Вы», топ-3 — мягкие акценты", () => {
+  test("строка зрителя помечена подписью «Вы», топ-3 — мягкие акценты", () => {
     const html = renderFinal(
       finishedState([
         result({ playerId: "p2", name: "Петя", place: 1, score: 3, durationMs: 65_000 }),
@@ -563,7 +572,6 @@ describe("FinalResults", () => {
         result({ playerId: "p3", name: "Оля", place: 3, score: 1, durationMs: 90_000 }),
       ]),
     );
-    expect(html).toContain("border-primary");
     expect(html).toMatch(/>Вы</);
     expect(html).toContain("bg-amber-100");
     expect(html).toContain("bg-slate-200");
@@ -591,7 +599,9 @@ describe("FinalResults", () => {
     expect(html).toContain(OWN_SECRET);
     expect(html).toContain("радуга");
     expect(html.indexOf("компас")).toBeLessThan(html.indexOf("радуга"));
-    expect(html.indexOf("радуга")).toBeLessThan(html.indexOf(OWN_SECRET));
+    expect(html.indexOf("радуга")).toBeLessThan(html.lastIndexOf(OWN_SECRET));
+    expect(html.indexOf(OWN_SECRET)).toBeLessThan(html.indexOf("Результаты"));
+    expect(html).toContain("<summary");
   });
 
   test("рейтинг — не таблица, нет горизонтального скролла", () => {

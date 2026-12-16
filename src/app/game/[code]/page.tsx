@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
-import { GameRoom, GameRoomJoin } from "@/components/game/game-room";
+import { GameRoom, GameRoomJoin } from "@/features/room/components/game-room";
+import { currentRoom } from "@/server/core/auth/current-room";
 import { requireMembership } from "@/server/core/auth/auth";
 import { getOptionalPlayerId } from "@/server/core/auth/session";
 import { prisma } from "@/server/db";
@@ -16,11 +17,7 @@ function normalizeCodeValue(value: string): string {
 // Серверный рендер комнаты по cookie: без внутреннего HTTP. Действительное
 // членство получает персональный DTO для GameRoom; неизвестная комната — 404;
 // остальным показывается форма входа с предзаполненным кодом.
-export default async function GamePage({
-  params,
-}: {
-  params: Promise<{ code: string }>;
-}) {
+export default async function GamePage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const normalizedCode = normalizeCodeValue(code);
   const playerId = await getOptionalPlayerId();
@@ -49,5 +46,5 @@ export default async function GamePage({
     if (game === null) notFound();
   }
 
-  return <GameRoomJoin code={normalizedCode} />;
+  return <GameRoomJoin current={await currentRoom(playerId)} code={normalizedCode} />;
 }

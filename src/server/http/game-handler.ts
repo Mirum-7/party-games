@@ -1,4 +1,5 @@
 import "server-only";
+import { metrics } from "@/server/monitoring";
 
 import { webCookies, type CookieJar } from "iron-session";
 import type { ZodObject, ZodRawShape } from "zod";
@@ -28,8 +29,9 @@ function toApiError(error: GameCommandError): ApiError {
 
 // Единый HTTP-обработчик игровых маршрутов: доменные ошибки переводятся в
 // ApiError внутри handleApi, поэтому формат ответа остаётся прежним.
-export async function handleGameApi(handler: () => Promise<Response>): Promise<Response> {
-  return handleApi(async () => {
+export async function handleGameApi(request: Request, handler: () => Promise<Response>): Promise<Response> {
+  const start = performance.now();
+  const response = await handleApi(async () => {
     try {
       return await handler();
     } catch (error) {
@@ -37,6 +39,8 @@ export async function handleGameApi(handler: () => Promise<Response>): Promise<R
       throw error;
     }
   });
+  if (request.method !== "GET") metrics().command(Math.round(performance.now() - start));
+  return response;
 }
 
 export function getAppOrigin(): string {
@@ -94,7 +98,7 @@ export async function runGameMutation<S extends ZodObject<ZodRawShape> | null>(i
   }) => Promise<string>;
 }): Promise<Response> {
   const { request, code } = input;
-  return handleGameApi(async () => {
+  return handleGameApi(request, async () => {
     limitGameRoute(request, input.rateLimit.category, input.rateLimit.route);
     requireOrigin(request, getAppOrigin());
     const body =

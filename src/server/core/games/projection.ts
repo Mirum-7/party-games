@@ -1,4 +1,5 @@
 import "server-only";
+import { startBlockReasonFor } from "./eligibility";
 
 import type { Game, GameResult, GameType, Player } from "@/generated/prisma/client";
 import { Prisma, prisma } from "@/server/db";
@@ -75,7 +76,7 @@ export function buildGameStateResponse(input: {
   const submittedWordPlayerIds = new Set(projected.submittedWordPlayerIds);
   const isHost = game.hostPlayerId === viewer.id;
   const inLobby = projected.phase === "LOBBY";
-  const playerCount = players.length;
+  const startBlockReason = isHost && inLobby ? startBlockReasonFor(players, definition) : null;
 
   const capabilities: Capabilities = {
     canSubmitWord: false,
@@ -88,12 +89,8 @@ export function buildGameStateResponse(input: {
     // fail-closed защита вглубь).
     canEditSettings: isHost && inLobby,
     canManagePlayers: isHost && inLobby,
-    canStart:
-      isHost &&
-      inLobby &&
-      playerCount >= definition.minPlayers &&
-      playerCount <= definition.maxPlayers &&
-      players.every((player) => player.isReady),
+    startBlockReason,
+    canStart: isHost && inLobby && startBlockReason === null,
     canRestart: isHost && projected.phase === "FINISHED",
     canLeave: inLobby || projected.phase === "FINISHED",
   };

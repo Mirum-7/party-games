@@ -1,3 +1,4 @@
+import { watchConsole } from "./watch-console";
 import { expect, request, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 import type { GameStateResponse } from "../../shared/contracts/game";
@@ -18,19 +19,6 @@ import {
 
 export type ConsoleErrorList = string[];
 
-function watchConsole(page: Page, errors: ConsoleErrorList): void {
-  page.on("console", (message) => {
-    if (message.type() !== "error") return;
-    // Браузер сам логирует неуспешные fetch как "Failed to load resource";
-    // ожидаемые API-ошибки проверяются утверждениями на UI.
-    if (message.text().startsWith("Failed to load resource")) return;
-    errors.push(message.text());
-  });
-  page.on("pageerror", (error) => {
-    errors.push(String(error));
-  });
-}
-
 export type IndependentContexts = {
   contexts: BrowserContext[];
   pages: Page[];
@@ -43,12 +31,13 @@ export type IndependentContexts = {
 export async function openIndependentContexts(
   browser: Browser,
   names: readonly string[],
+  options: {serviceWorkers?: "block"|"allow"}={},
 ): Promise<IndependentContexts> {
   const consoleErrors: ConsoleErrorList = [];
   const contexts: BrowserContext[] = [];
   const pages: Page[] = [];
   for (let index = 0; index < names.length; index += 1) {
-    const context = await newBrowserContext(browser);
+    const context = await newBrowserContext(browser,options);
     const page = await context.newPage();
     watchConsole(page, consoleErrors);
     contexts.push(context);
@@ -131,7 +120,7 @@ export async function guessViaUi(page: Page): Promise<void> {
   await expect(
     page
       .getByText("Теперь вы зритель")
-      .or(page.getByRole("heading", { name: "Игра завершена" })),
+      .or(page.getByRole("heading", { name: "Итоги игры" })),
   ).toBeVisible();
 }
 
@@ -143,7 +132,7 @@ export async function finishGameViaUi(hostPage: Page, allPages: readonly Page[])
     .getByRole("button", { name: "Завершить игру" })
     .click();
   for (const page of allPages) {
-    await expect(page.getByRole("heading", { name: "Игра завершена" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Итоги игры" })).toBeVisible();
   }
 }
 

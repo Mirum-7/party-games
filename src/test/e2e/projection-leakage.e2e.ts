@@ -95,7 +95,7 @@ async function markGuessedViaUi(page: Page): Promise<void> {
   await expect(
     page
       .getByText("Теперь вы зритель")
-      .or(page.getByRole("heading", { name: "Игра завершена" })),
+      .or(page.getByRole("heading", { name: "Итоги игры" })),
   ).toBeVisible();
 }
 
@@ -222,7 +222,7 @@ test("канарейки слов: LOBBY → ASSIGNING_WORDS → PLAYING → FIN
       await markGuessedViaUi(byName(players, name).page);
     }
     for (const player of players) {
-      await expect(player.page.getByRole("heading", { name: "Игра завершена" })).toBeVisible();
+      await expect(player.page.getByRole("heading", { name: "Итоги игры" })).toBeVisible();
     }
 
     const finishedSurfaces = await captureAll(players, code);

@@ -16,7 +16,7 @@ import { parseJson, requireOrigin } from "@/server/http/request";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
-  return handleGameApi(async () => {
+  return handleGameApi(request, async () => {
     limitGameRoute(request, "create", "POST /api/v1/games");
     requireOrigin(request, getAppOrigin());
     const body = await parseJson(request, createGameSchema);

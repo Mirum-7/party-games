@@ -1,3 +1,4 @@
+import { watchConsole } from "./watch-console";
 import { expect, test, type Page } from "@playwright/test";
 
 import type { GameStateResponse } from "../../shared/contracts/game";
@@ -23,21 +24,8 @@ const PHASE_HEADING = {
   LOBBY: "Лобби",
   ASSIGNING_WORDS: /^(?:Загадайте слово для игрока: .+|Введите загаданное слово)$/u,
   PLAYING: "Игра идёт",
-  FINISHED: "Игра завершена",
+  FINISHED: "Итоги игры",
 } as const;
-
-function watchConsole(page: Page, errors: string[]): void {
-  page.on("console", (message) => {
-    if (message.type() !== "error") return;
-    // Браузер сам логирует неуспешные fetch как "Failed to load resource":
-    // abort /events в тесте разрыва — намеренный, прочие ошибки падают тест.
-    if (message.text().startsWith("Failed to load resource")) return;
-    errors.push(message.text());
-  });
-  page.on("pageerror", (error) => {
-    errors.push(String(error));
-  });
-}
 
 // Персональный DTO сервера глазами той же страницы: cookie контекста
 // страницы — единственное удостоверение личности.
@@ -105,11 +93,13 @@ test("перезагрузка в LOBBY и ASSIGNING_WORDS: фаза, ревиз
     // --- LOBBY ---
     const code = await createRoomWithHostViaUi(page);
     await expect(page.getByText("Участники (1/12)")).toBeVisible();
-    await expect(page.getByText("Хост")).toBeVisible();
+    await expect(page.getByText("Ведущий")).toBeVisible();
     // Админ в лобби: настройки доступны; старт недоступен без 3 участников.
     // Кнопка и причина недоступности видны, но кнопка отключена
     // (одобренное disabled-start+aria поведение из acceptance-ветки).
+    await page.getByRole("button", { name: "Настройки" }).click();
     await expect(page.locator("#hide-targets-switch")).toBeVisible();
+    await page.getByRole("button", { name: "Закрыть" }).click();
     const startButton = page.getByRole("button", { name: "Начать игру" });
     await expect(startButton).toBeVisible();
     await expect(startButton).toBeDisabled();
@@ -126,7 +116,9 @@ test("перезагрузка в LOBBY и ASSIGNING_WORDS: фаза, ревиз
     await expect(page.getByRole("heading", { name: PHASE_HEADING.LOBBY })).toBeVisible();
     await expectIdentityRestored(page, "Маша");
     await expect(page.getByText("Участники (1/12)")).toBeVisible();
+    await page.getByRole("button", { name: "Настройки" }).click();
     await expect(page.locator("#hide-targets-switch")).toBeVisible();
+    await page.getByRole("button", { name: "Закрыть" }).click();
     await expectLocalStorageEmpty(page);
     const reloadedLobby = await fetchStateInPage(page, code);
     expect(reloadedLobby.game.revision).toBe(lobbyState.game.revision);
@@ -153,7 +145,7 @@ test("перезагрузка в LOBBY и ASSIGNING_WORDS: фаза, ревиз
 
     // --- ASSIGNING_WORDS ---
     await page.locator("#ready-button").click();
-    await expect(page.getByText("Готов", { exact: true })).toBeVisible();
+    await expect(page.locator("#ready-button")).toHaveText("Снять готовность");
     await setReadyViaApi(petya, code);
     await page.getByRole("button", { name: "Начать игру" }).click();
     await expect(page.getByRole("heading", { name: PHASE_HEADING.ASSIGNING_WORDS })).toBeVisible();
@@ -177,6 +169,7 @@ test("перезагрузка в LOBBY и ASSIGNING_WORDS: фаза, ревиз
     await expect(page.locator("#word-input")).toHaveValue("пирамида");
     await expect(page.locator("header").getByText("Слова сохранены: 1 из 3", { exact: true })).toBeVisible();
     // Capabilities восстановлены: сохранение доступно, отмена — админу.
+    await page.getByRole("button", { name: "Изменить слово" }).click();
     await expect(page.getByRole("button", { name: "Сохранить слово" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Отменить попытку" })).toBeVisible();
     await expectLocalStorageEmpty(page);
@@ -280,6 +273,8 @@ test("перезагрузка в PLAYING и FINISHED: состояние сох
     await expect(page.locator('ol > li [aria-label="Очки: 3"]')).toBeVisible();
     // После финала слова раскрыты, интерактивных действий не осталось.
     await expect(page.getByRole("heading", { name: "Все слова" })).toBeVisible();
+    await page.locator("summary").filter({ hasText: "Все слова" }).click();
+    await expect(page.locator("details[open] ul")).toBeVisible();
     for (const word of ["пирамида", "ракета", "телескоп"]) {
       await expect(page.locator("body")).toContainText(word);
     }
@@ -298,7 +293,7 @@ test("перезагрузка в PLAYING и FINISHED: состояние сох
     watchConsole(stranger, consoleErrors);
     try {
       await stranger.goto(`/game/${code}`);
-      await expect(stranger.getByRole("heading", { name: "Words Game" })).toBeVisible();
+      await expect(stranger.getByRole("heading", { name: "Войти в игру" })).toBeVisible();
       await expect(stranger.locator("#join-code")).toHaveValue(code);
       await expect(stranger.getByRole("heading", { name: "Лобби" })).toHaveCount(0);
       await expectLocalStorageEmpty(stranger);
@@ -322,7 +317,7 @@ test("разрыв SSE: пропущенное событие восстанав
 }) => {
   test.setTimeout(120_000);
   const consoleErrors: string[] = [];
-  const mashaContext = await newBrowserContext(browser);
+  const mashaContext = await newBrowserContext(browser,{serviceWorkers:"block"});
   const page = await mashaContext.newPage();
   watchConsole(page, consoleErrors);
   const petya = await newScenarioContext();
@@ -368,15 +363,15 @@ test("разрыв SSE: пропущенное событие восстанав
     await joinGameViaApi(vanya, code, "Ваня");
     await expect(page.getByText("Участники (3/12)")).toBeVisible();
 
-    // Здоровое соединение: индикатор «Подключено», поток открыт.
-    await expect(page.getByText("Подключено", { exact: true })).toBeVisible();
+    // Здоровое соединение: индикатор «В сети», поток открыт.
+    await expect(page.getByText("В сети", { exact: true })).toBeVisible();
     const beforeBlock = networkLog.length;
     expect(networkLog.slice(0, beforeBlock).some((event) => event.kind === "events-200")).toBe(true);
 
     // Обрыв: новые запросы /events рвём на уровне маршрутизации.
     await mashaContext.route(eventsRoute, (route) => void route.abort());
     await page.reload();
-    await expect(page.getByText("Переподключение…", { exact: true })).toBeVisible();
+    await expect(page.getByText("Восстанавливаем соединение…", { exact: true })).toBeVisible();
     await expect
       .poll(
         () => networkLog.filter((event) => event.kind === "events-failed").length,
@@ -401,7 +396,7 @@ test("разрыв SSE: пропущенное событие восстанав
     // Восстановление маршрута: авто-retry EventSource открывает поток заново,
     // open контроллера выполняет полный /state — пропущенное событие наверстано.
     await mashaContext.unroute(eventsRoute);
-    await expect(page.getByText("Подключено", { exact: true })).toBeVisible();
+    await expect(page.getByText("В сети", { exact: true })).toBeVisible();
 
     await expect
       .poll(
@@ -427,7 +422,7 @@ test("разрыв SSE: пропущенное событие восстанав
       page.getByRole("listitem").filter({ hasText: "Петя" }).getByText("Готов", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText("Участники (3/12)")).toBeVisible();
-    await expect(page.getByText("Хост")).toHaveCount(1);
+    await expect(page.getByText("Ведущий")).toHaveCount(1);
     const finalState = await fetchStateInPage(page, code);
     expect(finalState.game.revision).toBe(petyaReady.game.revision);
     expect(finalState.players).toHaveLength(3);
@@ -445,7 +440,7 @@ test("опоздавший ответ /state со старой ревизией 
 }) => {
   test.setTimeout(90_000);
   const consoleErrors: string[] = [];
-  const context = await newBrowserContext(browser);
+  const context = await newBrowserContext(browser,{serviceWorkers:"block"});
   const page = await context.newPage();
   watchConsole(page, consoleErrors);
   const petya = await newScenarioContext();
@@ -455,7 +450,7 @@ test("опоздавший ответ /state со старой ревизией 
     const code = await createRoomWithHostViaUi(page);
     await joinGameViaApi(petya, code, "Петя");
     await joinGameViaApi(vanya, code, "Ваня");
-    await expect(page.getByText("Подключено", { exact: true })).toBeVisible();
+    await expect(page.getByText("В сети", { exact: true })).toBeVisible();
 
     // Тело «устаревшего» ответа: реальная проекция Маши до любых мутаций.
     const staleBody = await fetchStateInPage(page, code);

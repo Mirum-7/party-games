@@ -49,6 +49,7 @@ test("не-админ: settings/start/remove/finish/cancel напрямую — 
   expect(secondView.capabilities).toMatchObject({
     canEditSettings: false,
     canManagePlayers: false,
+    startBlockReason: null,
     canStart: false,
     canFinish: false,
     canCancel: false,
@@ -198,6 +199,7 @@ test("админ сохраняет полные права в любой сво
   expect(lobbyView.capabilities).toMatchObject({
     canEditSettings: true,
     canManagePlayers: true,
+    startBlockReason: "NOT_ALL_READY",
     canStart: false, // ещё не все готовы
     canFinish: false,
     canCancel: false,
@@ -205,6 +207,7 @@ test("админ сохраняет полные права в любой сво
 
   await startAssigningWords(lobby);
   const { state: assigningView } = await getStateViaApi(lobby.host, lobby.code);
+  expect(assigningView.capabilities.startBlockReason).toBeNull();
   expect(assigningView.capabilities.canCancel).toBe(true);
   expect(assigningView.capabilities.canFinish).toBe(false);
 

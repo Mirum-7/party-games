@@ -76,7 +76,10 @@ async function createRoomAndEnableHiddenTargets(masha: Page): Promise<string> {
   await expect(masha.getByRole("heading", { name: "Лобби" })).toBeVisible();
   const code = new URL(masha.url()).pathname.split("/").at(-1) ?? "";
   expect(code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/u);
+  await masha.getByRole("button", { name: "Настройки" }).click();
   await masha.locator("#hide-targets-switch").click();
+  await expect(masha.locator("#hide-targets-switch")).toBeChecked();
+  await masha.getByRole("button", { name: "Закрыть" }).click();
   await expect(masha.getByText("Участники (1/12)")).toBeVisible();
   return code;
 }
@@ -124,9 +127,11 @@ test("скрытие адресатов: нет связки автор→адр
       );
     }
     // Переключатель настройки рендерится только у админа.
+    await masha.page.getByRole("button", { name: "Настройки" }).click();
     const settingsSwitch = masha.page.getByLabel("Скрывать имена адресатов до старта");
     await expect(settingsSwitch).toBeVisible();
     await expect(settingsSwitch).toBeChecked();
+    await masha.page.getByRole("button", { name: "Закрыть" }).click();
 
     // 2. Все готовы, админ запускает — все в ASSIGNING_WORDS.
     for (const player of players) {

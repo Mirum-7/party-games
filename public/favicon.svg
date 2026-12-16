@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#6539E8" rx="112"/>
+  <path id="bubble" fill="#FFD449" d="M160 111h171q72 0 72 72v86q0 72-72 72h-81l-72 57q-15 11-15-9v-48q-75 0-75-72v-86q0-72 72-72Z" transform="translate(22 24)"/>
+  <path fill="white" d="M160 111h171q72 0 72 72v86q0 72-72 72h-81l-72 57q-15 11-15-9v-48q-75 0-75-72v-86q0-72 72-72Z"/>
+  <g fill="#6539E8">
+    <circle cx="173" cy="228" r="23"/><circle cx="246" cy="228" r="23"/><circle cx="319" cy="228" r="23"/>
+  </g>
+</svg>

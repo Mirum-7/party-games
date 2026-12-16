@@ -8,8 +8,8 @@ import {
   leaveGame,
   sendGameMutation,
   type SyncFetch,
-} from "@/components/game/api-client";
-import type { GameStateResponse } from "@/shared/contracts/game";
+} from "@/features/room/api/api-client";
+import { makeGameState } from "./playing-fixture";
 
 type FetchCall = { input: string; init?: RequestInit };
 
@@ -39,56 +39,6 @@ function jsonResponse(status: number, body: unknown): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
-}
-
-function makeGameState(revision: number): GameStateResponse {
-  return {
-    game: {
-      code: "K7Q2",
-      type: "WORD_CHAIN",
-      phase: "PLAYING",
-      revision,
-      minPlayers: 3,
-      maxPlayers: 12,
-      settings: { hideTargetNamesDuringSetup: true },
-      startedAt: "2026-11-22T10:00:00.000Z",
-      playingStartedAt: "2026-11-22T10:05:00.000Z",
-      finishedAt: null,
-    },
-    viewer: { playerId: "player-1" },
-    players: [
-      {
-        id: "player-1",
-        name: "Маша",
-        isHost: true,
-        isReady: true,
-        hasSubmittedWord: true,
-        hasGuessed: false,
-      },
-    ],
-    setup: null,
-    hints: [
-      {
-        assignmentId: "assignment-1",
-        author: { id: "player-2", name: "Петя" },
-        target: { id: "player-1", name: "Маша" },
-        word: "компас",
-        wordHidden: false,
-      },
-    ],
-    results: null,
-    capabilities: {
-      canEditSettings: false,
-      canManagePlayers: false,
-      canStart: false,
-      canSubmitWord: false,
-      canMarkGuessed: true,
-      canFinish: false,
-      canCancel: false,
-      canRestart: false,
-      canLeave: true,
-    },
-  };
 }
 
 describe("getGameState", () => {
@@ -155,6 +105,13 @@ describe("getGameState", () => {
     expect(error.status).toBe(200);
     expect(error.code).toBe("INVALID_RESPONSE");
     expect(error.message.length).toBeGreaterThan(0);
+  });
+
+  test("ответ PLAYING без персональных подсказок отклоняется", async () => {
+    const { fetcher, pending } = createFakeFetch();
+    const request = getGameState("k7q2", { fetcher });
+    pending[0]!.resolve(jsonResponse(200, { ...makeGameState(3), hints: null }));
+    await expect(request).rejects.toMatchObject({ status: 200, code: "INVALID_RESPONSE" });
   });
 
   test("сетевой сбой даёт NETWORK_ERROR с русским сообщением", async () => {

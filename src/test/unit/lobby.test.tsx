@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 
-import { getStartBlockReason, INVITE_COPIED_RESET_MS, Lobby } from "@/components/game/lobby";
+import { getStartBlockReason, Lobby } from "@/features/room/components/lobby";
+import { INVITE_COPIED_RESET_MS, inviteLink } from "@/features/room/components/invite";
+import { startBlockReasonFor } from "@/server/core/games/eligibility";
 import type { GameStateResponse } from "@/shared/contracts/game";
 
 // Фокусные SSR-тесты разметки лобби и чистых хелперов. Индикатор соединения
@@ -25,7 +27,10 @@ function player(
   };
 }
 
+const limits = { minPlayers: 3, maxPlayers: 12 } as const;
+
 function makeState(players: GameStateResponse["players"]): GameStateResponse {
+  const reason = startBlockReasonFor(players, limits);
   return {
     game: {
       code: "K7Q2MN",
@@ -47,7 +52,8 @@ function makeState(players: GameStateResponse["players"]): GameStateResponse {
     capabilities: {
       canEditSettings: true,
       canManagePlayers: true,
-      canStart: true,
+      startBlockReason: reason,
+      canStart: reason === null,
       canSubmitWord: false,
       canMarkGuessed: false,
       canFinish: false,
@@ -72,21 +78,44 @@ function renderLobby(state: GameStateResponse, mutationPending = false) {
   );
 }
 
+test("ссылка приглашения содержит только origin и код комнаты", () => {
+  expect(inviteLink("https://example.org:8443/path?q=1#test", "K7Q2MN")).toBe(
+    "https://example.org:8443/game/K7Q2MN",
+  );
+});
+
 describe("getStartBlockReason", () => {
+  test("при любом допустимом составе нужна готовность каждого игрока", () => {
+    for (let count = 3; count <= 12; count++) {
+      const players = Array.from({ length: count }, () => ({ isReady: true }));
+      expect(startBlockReasonFor(players, limits)).toBeNull();
+      for (const player of players) {
+        player.isReady = false;
+        expect(startBlockReasonFor(players, limits)).toBe("NOT_ALL_READY");
+        player.isReady = true;
+      }
+    }
+  });
+
+  test("ограничение размера имеет приоритет над готовностью", () => {
+    expect(startBlockReasonFor([{ isReady: false }], limits)).toBe("NOT_ENOUGH_PLAYERS");
+    expect(startBlockReasonFor(Array(13).fill({ isReady: false }), limits)).toBe("GAME_FULL");
+  });
+
   test("null, когда три готовых участника", () => {
     const players = [player("Маша"), player("Петя"), player("Оля")];
-    expect(getStartBlockReason(players)).toBeNull();
+    expect(getStartBlockReason(startBlockReasonFor(players, limits))).toBeNull();
   });
 
   test("русская причина при меньше трёх участников", () => {
-    expect(getStartBlockReason([player("Маша"), player("Петя")])).toBe(
+    expect(getStartBlockReason(startBlockReasonFor([player("Маша"), player("Петя")], limits))).toBe(
       "Для старта нужно минимум 3 участника",
     );
   });
 
   test("русская причина при больше двенадцати участников", () => {
     const players = Array.from({ length: 13 }, (_, i) => player(`Игрок ${i + 1}`));
-    expect(getStartBlockReason(players)).toBe(
+    expect(getStartBlockReason(startBlockReasonFor(players, limits))).toBe(
       "Для старта допускается максимум 12 участников",
     );
   });
@@ -97,7 +126,7 @@ describe("getStartBlockReason", () => {
       player("Петя"),
       player("Оля", { isReady: false }),
     ];
-    expect(getStartBlockReason(players)).toBe("Не все участники готовы");
+    expect(getStartBlockReason(startBlockReasonFor(players, limits))).toBe("Не все участники готовы");
   });
 });
 
@@ -111,16 +140,14 @@ describe("Lobby", () => {
       ]),
     );
     expect(html).toContain("K7Q2MN");
-    expect(html).toContain("bg-primary");
-    expect(html).toContain("Скопировать приглашение");
-    expect(html).toContain("Присоединяйся к игре Words Game! Код комнаты: K7Q2MN");
-    // Текст приглашения на primary-фоне без ослабления прозрачности: /80
-    // давал бы контраст ниже AA (4.06 против требуемых 4.5).
-    expect(html).not.toContain("primary-foreground/80");
-    expect(html).toContain('class="text-sm text-primary-foreground"');
+    expect(html).toContain('aria-label="Приглашение"');
+    expect(html).toContain("Скопировать код");
+    expect(html).toContain('aria-label="QR-код"');
+    expect(html).toContain('aria-label="Поделиться приглашением"');
+    expect(html).toMatch(/<progress[^>]*value="2"[^>]*max="3"/);
     expect(html.indexOf("Маша")).toBeLessThan(html.indexOf("Петя"));
     expect(html.indexOf("Петя")).toBeLessThan(html.indexOf("Оля"));
-    expect(html).toContain("Хост");
+    expect(html).toContain("Ведущий");
     expect(html).toContain("Готов");
     expect(html).toContain("Пока не готов");
     expect(html).toContain('data-variant="success"');
@@ -166,7 +193,7 @@ describe("Lobby", () => {
     }
     expect(html).not.toContain('aria-label="Удалить участника «Маша»"');
     expect(html.slice(html.indexOf("</ol>"))).not.toContain("Удалить участника");
-    expect(html).toContain("Скрывать имена адресатов");
+    expect(html).toContain('aria-label="Настройки"');
     expect(html).toContain("Начать игру");
   });
 
@@ -193,7 +220,16 @@ describe("Lobby", () => {
     expect(html).toMatch(/Начать игру/);
   });
 
-  test("готовность — одна полноширинная кнопка вместо переключателя", () => {
+  test("текст и блокировка старта определяются серверным DTO", () => {
+    const state = makeState([player("Маша"), player("Петя"), player("Оля")]);
+    state.capabilities.canStart = false;
+    state.capabilities.startBlockReason = "NOT_ALL_READY";
+    const html = renderLobby(state);
+    expect(html).toContain("Не все участники готовы");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Начать игру/);
+  });
+
+  test("готовность — одна кнопка вместо переключателя", () => {
     const notReady = renderLobby(
       makeState([
         player("Маша", { isHost: true, isReady: false }),
@@ -212,11 +248,11 @@ describe("Lobby", () => {
         player("Оля"),
       ]),
     );
-    expect(ready).toContain("Вы готовы");
+    expect(ready).toContain("Снять готовность");
     expect(ready).not.toContain("ready-switch");
   });
 
-  test("«Ждём начала игры хостом» видит только готовый не-хост", () => {
+  test("«Ждём начала игры ведущим» видит только готовый не-хост", () => {
     const hostView = renderLobby(
       makeState([
         player("Маша", { isHost: true }),
@@ -224,7 +260,7 @@ describe("Lobby", () => {
         player("Оля"),
       ]),
     );
-    expect(hostView).not.toContain("Ждём начала игры хостом");
+    expect(hostView).not.toContain("Ждём начала игры ведущим");
 
     const readyGuestState = makeState([
       player("Маша", { isHost: true }),
@@ -233,7 +269,7 @@ describe("Lobby", () => {
     ]);
     readyGuestState.viewer = { playerId: readyGuestState.players[1].id };
     const readyGuestView = renderLobby(readyGuestState);
-    expect(readyGuestView).toContain("Ждём начала игры хостом");
+    expect(readyGuestView).toContain("Ждём начала игры ведущим");
 
     // Неготовый участник ещё действует, а не ждёт: подсказка не показана.
     const notReadyGuestState = makeState([
@@ -243,7 +279,7 @@ describe("Lobby", () => {
     ]);
     notReadyGuestState.viewer = { playerId: notReadyGuestState.players[1].id };
     const notReadyGuestView = renderLobby(notReadyGuestState);
-    expect(notReadyGuestView).not.toContain("Ждём начала игры хостом");
+    expect(notReadyGuestView).not.toContain("Ждём начала игры ведущим");
   });
 
   test("copied feedback сбрасывается таймером 2–3 с с очисткой", () => {

@@ -10,7 +10,7 @@ type RouteContext = { params: Promise<{ code: string }> };
 
 export async function GET(request: Request, context: RouteContext): Promise<Response> {
   const { code } = await context.params;
-  return handleGameApi(async () => {
+  return handleGameApi(request, async () => {
     const session = createSessionRouteContext(request);
     const playerId = await requireCallerPlayerId(session.jar);
     await requireMembership(prisma, playerId, code);

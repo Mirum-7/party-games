@@ -128,8 +128,10 @@ test("отмена ввода слов: слова и готовность сб�
     await joinViaUi(sashaPage, code, "Саша");
 
     // Настройка админа, которую отмена обязана сохранить.
+    await mashaPage.getByRole("button", { name: "Настройки" }).click();
     await mashaPage.locator("#hide-targets-switch").click();
     await expect(mashaPage.locator("#hide-targets-switch")).toBeChecked();
+    await mashaPage.getByRole("button", { name: "Закрыть" }).click();
 
     for (const page of pages) await setReadyViaUi(page);
     await startGameViaUi(mashaPage);
@@ -182,14 +184,16 @@ test("отмена ввода слов: слова и готовность сб�
     // Участники и хост сохранены, готовность сброшена, слов не осталось,
     // настройка скрытия адресатов на месте.
     await expect(mashaPage.getByText("Участники (4/12)")).toBeVisible();
-    await expect(mashaPage.getByRole("listitem").filter({ hasText: "Маша" }).getByText("Хост")).toBeVisible();
+    await expect(mashaPage.getByRole("listitem").filter({ hasText: "Маша" }).getByText("Ведущий")).toBeVisible();
     for (const name of ["Маша", "Петя", "Ваня", "Саша"]) {
       await expect(
         mashaPage.getByRole("listitem").filter({ hasText: name }).getByText("Пока не готов", { exact: true }),
       ).toBeVisible();
     }
     await expect(mashaPage.getByText("Слово загадано")).toHaveCount(0);
+    await mashaPage.getByRole("button", { name: "Настройки" }).click();
     await expect(mashaPage.locator("#hide-targets-switch")).toBeChecked();
+    await mashaPage.getByRole("button", { name: "Закрыть" }).click();
 
     // Ревизия увеличилась (никогда не уменьшается), фаза и временные метки
     // попытки очищены, настройка сохранена.

@@ -21,7 +21,7 @@ import { apiAs, createLobbyApi, openIndependentContexts } from "./acceptance-hel
 // оставшемуся раньше всех участнику по (joinedAt, id).
 //
 // UI-проходы здесь намеренно локальные: они следуют новому тексту интерфейса
-// («Создать комнату», #ready-button, «Игра завершена»), а не селекторам из
+// («Создать комнату», #ready-button, «Итоги игры»), а не селекторам из
 // acceptance-helpers.
 
 const WORD_SETUP_HEADING = /Загадайте слово для игрока:|Введите загаданное слово/u;
@@ -75,6 +75,8 @@ async function joinRoomViaInvitePage(page: Page, code: string, name: string): Pr
 async function joinRoomViaHome(page: Page, code: string, name: string): Promise<void> {
   await page.goto("/");
   await page.locator("#player-name").fill(name);
+  await page.getByRole("button", { name: "Войти по коду" }).click();
+  await expect(page.getByRole("dialog").locator("#player-name")).toHaveValue(name);
   await page.locator("#join-code").fill(code);
   await page.getByRole("button", { name: "Подключиться" }).click();
   await expect(page.getByRole("heading", { name: "Лобби" })).toBeVisible();
@@ -82,7 +84,7 @@ async function joinRoomViaHome(page: Page, code: string, name: string): Promise<
 
 async function markReady(page: Page): Promise<void> {
   await page.locator("#ready-button").click();
-  await expect(page.locator("#ready-button")).toHaveText("Вы готовы");
+  await expect(page.locator("#ready-button")).toHaveText("Снять готовность");
 }
 
 async function readyAll(pages: readonly Page[]): Promise<void> {
@@ -133,7 +135,7 @@ async function guessOwnWord(page: Page): Promise<void> {
   await expect(
     page
       .getByText("Теперь вы зритель")
-      .or(page.getByRole("heading", { name: "Игра завершена" })),
+      .or(page.getByRole("heading", { name: "Итоги игры" })),
   ).toBeVisible();
 }
 
@@ -145,7 +147,7 @@ async function finishEarlyViaUi(hostPage: Page, allPages: readonly Page[]): Prom
   );
   await dialog.getByRole("button", { name: "Завершить игру" }).click();
   for (const page of allPages) {
-    await expect(page.getByRole("heading", { name: "Игра завершена" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Итоги игры" })).toBeVisible();
   }
 }
 
@@ -162,8 +164,8 @@ async function leaveRoomViaUi(
   await expect(dialog.getByRole("heading", { name: title })).toBeVisible();
   await expect(dialog).toContainText(description);
   await dialog.getByRole("button", { name: actionName }).click();
-  await expect(page.getByRole("heading", { name: "Создать комнату" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Подключиться по коду" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Создать комнату" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Войти по коду" })).toBeVisible();
   expect(new URL(page.url()).pathname, "гость должен оказаться на главной").toBe("/");
 }
 
@@ -263,7 +265,7 @@ test("rematch: хост возвращает FINISHED в лобби, соста�
     await readyAll([masha, petya, vanya, sasha]);
     await expect(masha.getByText("Готов", { exact: true })).toHaveCount(4);
     await expect(masha.getByRole("button", { name: "Начать игру" })).toBeEnabled();
-    await expect(petya.getByText("Ждём начала игры хостом")).toBeVisible();
+    await expect(petya.getByText("Ждём начала игры ведущим")).toBeVisible();
     await expect(sasha.getByRole("button", { name: "Начать игру" })).toHaveCount(0);
 
     await startRound(masha, [masha, petya, vanya, sasha]);
@@ -276,7 +278,7 @@ test("rematch: хост возвращает FINISHED в лобби, соста�
     await guessOwnWord(vanya);
     await guessOwnWord(sasha);
     for (const page of [masha, petya, vanya, sasha]) {
-      await expect(page.getByRole("heading", { name: "Игра завершена" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Итоги игры" })).toBeVisible();
     }
 
     // Финал раскрывает слова и показывает рейтинг 1–4 места.
@@ -288,6 +290,8 @@ test("rematch: хост возвращает FINISHED в лобби, соста�
       { place: 4, name: "Саша", score: 1 },
     ]);
     await expect(masha.getByRole("heading", { name: "Все слова" })).toBeVisible();
+    await masha.locator("summary").filter({ hasText: "Все слова" }).click();
+    await expect(masha.locator("details[open] ul")).toBeVisible();
     for (const word of ROUND_ONE_WORDS) {
       await expect(masha.locator("main")).toContainText(word);
     }
@@ -297,7 +301,7 @@ test("rematch: хост возвращает FINISHED в лобби, соста�
     await expect(masha.getByRole("button", { name: "Сыграть ещё с этим составом" })).toBeVisible();
     await expect(sasha.getByRole("button", { name: "Сыграть ещё с этим составом" })).toHaveCount(0);
     await expect(
-      sasha.getByText("Хост может вернуть всех в лобби для нового раунда."),
+      sasha.getByText("Ведущий может вернуть всех в лобби для нового раунда."),
     ).toBeVisible();
     for (const page of [masha, petya, vanya, sasha]) {
       await expect(page.getByRole("button", { name: "В главное меню" })).toBeVisible();
@@ -329,7 +333,7 @@ test("rematch: хост возвращает FINISHED в лобби, соста�
       await expect(page.getByText("Участники (4/12)", { exact: true })).toBeVisible();
       await expect(page.getByText("Пока не готов", { exact: true })).toHaveCount(4);
       await expect(page.locator("#ready-button")).toHaveText("Я готов");
-      await expect(playerRow(page, "Маша")).toContainText("Хост");
+      await expect(playerRow(page, "Маша")).toContainText("Ведущий");
       await expect(page.getByRole("button", { name: "Сыграть ещё с этим составом" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Выйти из игры" })).toBeVisible();
       await expectNoRoundArtifacts(page, ROUND_ONE_WORDS);
@@ -382,7 +386,7 @@ test("rematch: хост возвращает FINISHED в лобби, соста�
     await submitWordsRound([masha, petya, vanya], ROUND_TWO_WORDS);
     for (const page of [masha, petya, vanya]) {
       await expect(page.getByText("Угадали 0 из 3", { exact: true })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Игра завершена" })).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Итоги игры" })).toHaveCount(0);
       for (const word of ROUND_ONE_WORDS) {
         await expect(page.locator("main")).not.toContainText(word);
       }
@@ -420,6 +424,8 @@ test("rematch: выход гостя и хоста прямо из FINISHED во
     await expect(masha.getByText("Победитель")).toHaveCount(0);
     await expect(masha.getByText("Не угадал", { exact: true })).toHaveCount(4);
     await expect(masha.getByRole("heading", { name: "Все слова" })).toBeVisible();
+    await masha.locator("summary").filter({ hasText: "Все слова" }).click();
+    await expect(masha.locator("details[open] ul")).toBeVisible();
 
     // 2. Гость выходит прямо из FINISHED: попадает на главную, остальные
     // автоматически получают лобби без слов и результатов.
@@ -459,7 +465,7 @@ test("rematch: выход гостя и хоста прямо из FINISHED во
       await expect(page.getByText("Участники (2/12)", { exact: true })).toBeVisible();
       await expect(page.getByText("Пока не готов", { exact: true })).toHaveCount(2);
       await expect(playerRow(page, "Маша")).toHaveCount(0);
-      await expect(playerRow(page, "Петя")).toContainText("Хост");
+      await expect(playerRow(page, "Петя")).toContainText("Ведущий");
       await expectNoRoundArtifacts(page, B_SECOND_WORDS);
     }
     // Хост-контролы переехали к Пете, у Вани их нет.

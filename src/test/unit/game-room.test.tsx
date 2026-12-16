@@ -5,7 +5,7 @@ import {
   GameRoomView,
   roomErrorMessage,
   type GameRoomViewProps,
-} from "@/components/game/game-room";
+} from "@/features/room/components/game-room";
 import type {
   GamePhase,
   GameStateResponse,
@@ -43,11 +43,20 @@ function makeState(phase: GamePhase): GameStateResponse {
       phase === "ASSIGNING_WORDS"
         ? { target: { id: "p2", name: "Петя" }, targetHidden: false, word: "пирамида" }
         : null,
-    hints: null,
-    results: null,
+    hints: playing ? [
+      { assignmentId: "a1", author: { id: "p1", name: "Маша" }, target: { id: "p2", name: "Петя" }, word: "пирамида", wordHidden: false },
+      { assignmentId: "a2", author: { id: "p2", name: "Петя" }, target: { id: "p3", name: "Ваня" }, word: "океан", wordHidden: false },
+      { assignmentId: "a3", author: { id: "p3", name: "Ваня" }, target: { id: VIEWER_ID, name: "Маша" }, word: phase === "FINISHED" ? "фонарь" : null, wordHidden: phase !== "FINISHED" },
+    ] : null,
+    results: phase === "FINISHED" ? [
+      { playerId: "p1", name: "Маша", place: 1, score: 3, durationMs: 12000 },
+      { playerId: "p2", name: "Петя", place: null, score: 0, durationMs: null },
+      { playerId: "p3", name: "Ваня", place: null, score: 0, durationMs: null },
+    ] : null,
     capabilities: {
       canEditSettings: phase === "LOBBY",
       canManagePlayers: phase === "LOBBY",
+      startBlockReason: null,
       canStart: phase === "LOBBY",
       canSubmitWord: phase === "ASSIGNING_WORDS",
       canMarkGuessed: phase === "PLAYING",
@@ -87,7 +96,7 @@ describe("GameRoomView", () => {
       const html = renderToString(
         <GameRoomView {...makeView({ game: makeState(phase), connectionStatus: "connected" })} />,
       );
-      expect(html).toContain("Подключено");
+      expect(html).toContain("В сети");
       if (phase === "LOBBY") expect(html).toContain("Лобби");
       if (phase === "ASSIGNING_WORDS") expect(html).toContain("Загадайте слово для игрока: Петя");
       if (phase === "PLAYING") expect(html).toContain("Игра идёт");
@@ -95,11 +104,27 @@ describe("GameRoomView", () => {
     },
   );
 
+  test.each(["LOBBY", "ASSIGNING_WORDS", "PLAYING", "FINISHED"] as const)(
+    "неполный или противоречивый DTO для %s показывает только повтор загрузки",
+    (phase) => {
+      const game = makeState(phase);
+      if (phase === "LOBBY") game.hints = makeState("FINISHED").hints;
+      if (phase === "ASSIGNING_WORDS") game.setup = null;
+      if (phase === "PLAYING") game.hints = null;
+      if (phase === "FINISHED") game.results = null;
+      const html = renderToString(<GameRoomView {...makeView({ game })} />);
+      expect(html).toContain("Не удалось загрузить игру");
+      expect(html).toContain("Обновить");
+      expect(html).not.toContain("пирамида");
+      expect(html).not.toContain("фонарь");
+    },
+  );
+
   test("финал: хост видит рестарт, не-хост — пояснение хоста и выход в главное меню", () => {
     const hostState = makeState("FINISHED");
     hostState.capabilities = { ...hostState.capabilities, canRestart: true };
     const hostHtml = renderToString(<GameRoomView {...makeView({ game: hostState })} />);
-    expect(hostHtml).toContain("Игра завершена");
+    expect(hostHtml).toContain("Итоги игры");
     expect(hostHtml).toContain("Сыграть ещё с этим составом");
     expect(hostHtml).toContain("В главное меню");
 
@@ -107,7 +132,7 @@ describe("GameRoomView", () => {
       <GameRoomView {...makeView({ game: makeState("FINISHED") })} />,
     );
     expect(guestHtml).not.toContain("Сыграть ещё с этим составом");
-    expect(guestHtml).toContain("Хост может вернуть всех в лобби для нового раунда");
+    expect(guestHtml).toContain("Ведущий может вернуть всех в лобби для нового раунда");
     expect(guestHtml).toContain("В главное меню");
   });
 
@@ -123,10 +148,11 @@ describe("GameRoomView", () => {
 
   test("ошибка мутации или обновления показана баннером с кнопкой обновления", () => {
     const html = renderToString(
-      <GameRoomView {...makeView({ errorMessage: "Не удалось выполнить действие" })} />,
+      <GameRoomView {...makeView({ errorMessage: "Не удалось выполнить действие", dismiss: () => {} })} />,
     );
     expect(html).toContain('role="alert"');
     expect(html).toContain("Не удалось выполнить действие");
+    expect(html).toContain('aria-label="Закрыть ошибку"');
     expect(html).toContain("Обновить");
   });
 
@@ -143,7 +169,7 @@ describe("GameRoomView", () => {
     const html = renderToString(
       <GameRoomView {...makeView({ connectionStatus: "reconnecting" })} />,
     );
-    expect(html).toContain("Переподключение…");
+    expect(html).toContain("Восстанавливаем соединение…");
   });
 
   test("pending состояние блокирует контролы экрана", () => {

@@ -1,3 +1,4 @@
+import { metrics } from "@/server/monitoring";
 import { randomUUID } from "node:crypto";
 
 import { logInternalError } from "./logging";
@@ -101,8 +102,10 @@ export async function handleApi(
     return response;
   } catch (error) {
     if (error instanceof ApiError) {
+      metrics().apiError(error.status);
       return apiErrorResponse(error);
     }
+    metrics().apiError(500);
     logInternalError(correlationId, error);
     return internalErrorResponse(correlationId);
   }

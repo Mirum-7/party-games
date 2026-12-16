@@ -1,3 +1,4 @@
+import { watchConsole } from "./watch-console";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
@@ -20,17 +21,6 @@ const VIEWPORT_WIDTH = 360;
 const VIEWPORT_HEIGHT = 740;
 const KEYBOARD_OPEN_HEIGHT = 340;
 const MIN_TARGET = 44;
-
-function watchConsole(page: Page, errors: string[]): void {
-  page.on("console", (message) => {
-    if (message.type() !== "error") return;
-    if (message.text().startsWith("Failed to load resource")) return;
-    errors.push(message.text());
-  });
-  page.on("pageerror", (error) => {
-    errors.push(String(error));
-  });
-}
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -132,32 +122,38 @@ test("360px: домашняя форма, лобби и ввод слова — 
     // используют его значение.
     const nameInput = page.locator("#player-name");
     await expectMeasuredTarget(nameInput, "дом: общее имя");
-    const createSection = page.locator("section", {
-      has: page.getByRole("heading", { name: "Создать комнату" }),
-    });
-    await expectMeasuredTarget(
-      createSection.getByRole("button", { name: "Создать комнату" }),
-      "дом: создание",
-    );
-    const joinSection = page.locator("section", {
-      has: page.getByRole("heading", { name: "Подключиться по коду" }),
-    });
+    const createButton = page.getByRole("button", { name: "Создать комнату" });
+    await expectMeasuredTarget(createButton, "дом: создание");
+    const openJoin = page.getByRole("button", { name: "Войти по коду" });
+    await expectMeasuredTarget(openJoin, "дом: вход по коду");
+    // На высоте 740 px нижний край кнопки может выйти за viewport после загрузки шрифта.
+    // Дожидаемся окончательной геометрии до проверки точки нажатия в WebKit.
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await openJoin.scrollIntoViewIfNeeded();
+    await expect(openJoin).toBeInViewport({ ratio: 1 });
+    await openJoin.click();
+    const joinSection = page.getByRole("dialog", { name: "Подключиться по коду" });
+    await expectMeasuredTarget(joinSection.locator("#player-name"), "дом: имя в форме входа");
     await expectMeasuredTarget(joinSection.getByLabel("Код приглашения"), "дом: код входа");
     await expectMeasuredTarget(
       joinSection.getByRole("button", { name: "Подключиться" }),
       "дом: вход",
     );
 
+    await joinSection.getByRole("button", { name: "Закрыть" }).click();
+    await expect(joinSection).toHaveCount(0);
+
     // Клавиатурное создание игры: ввод в общее поле, видимый фокус. Общее поле
-    // находится вне обеих форм, поэтому Enter в нём форму не отправляет:
+    // связано с формой создания. Здесь проверяем другой способ отправки,
     // активация — Enter на сфокусированной кнопке создания. В Chromium
     // дополнительно проверяем Tab-обход до кнопки; WebKit/Safari по умолчанию
     // не включает кнопки в Tab-порядок (настройка платформы, не приложения).
     await nameInput.click();
     await page.keyboard.type("Маша");
     await expectFocusRing(nameInput, "дом: общее имя");
-    const createButton = createSection.getByRole("button", { name: "Создать комнату" });
     if (project === "chromium") {
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("checkbox", { name: "Запомнить моё имя" })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(createButton).toBeFocused();
       await expectFocusRing(createButton, "дом: кнопка создания");
@@ -177,7 +173,7 @@ test("360px: домашняя форма, лобби и ввод слова — 
     await expect(page.getByText("Участники (3/12)")).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
-    const inviteButton = page.getByRole("button", { name: "Скопировать приглашение" });
+    const inviteButton = page.getByRole("button", { name: "Скопировать код" });
     await expectMeasuredTarget(inviteButton, "лобби: приглашение");
     // Полноразмерная кнопка собственной готовности.
     const readyButton = page.locator("#ready-button");
@@ -191,25 +187,31 @@ test("360px: домашняя форма, лобби и ввод слова — 
         .filter({ has: page.getByRole("button", { name: "Удалить участника «Петя»" }) }),
       "кнопка удаления находится в строке Пети",
     ).toContainText("Петя");
+    const settings = page.getByRole("button", { name: "Настройки" });
+    await expectMeasuredTarget(settings, "лобби: настройки");
+    await settings.click();
     await expectMeasuredTarget(
       page.getByText("Скрывать имена адресатов до старта"),
       "лобби: подпись настройки",
     );
+    await page.getByRole("button", { name: "Закрыть" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     const leaveTrigger = page.getByRole("button", { name: "Выйти из игры" });
     await expectMeasuredTarget(leaveTrigger, "лобби: выход");
 
     // Фокус с клавиатуры: первый Tab к кнопке приглашения с видимым кольцом
     // (Chromium; в WebKit кнопки вне Tab-порядка по умолчанию).
     if (project === "chromium") {
+      await expect(settings).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(inviteButton).toBeFocused();
       await expectFocusRing(inviteButton, "лобби: фокус на приглашении");
     }
 
-    // Кнопка реально переключает готовность: текст меняется на «Вы готовы»,
+    // Кнопка реально переключает готовность: текст меняется на «Снять готовность»,
     // в строке появляется бейдж «Готов».
     await readyButton.click();
-    await expect(page.locator("#ready-button")).toHaveText("Вы готовы");
+    await expect(page.locator("#ready-button")).toHaveText("Снять готовность");
     await expect(
       page.getByRole("listitem").filter({ hasText: "Маша" }).getByText("Готов", { exact: true }),
     ).toBeVisible();
@@ -269,6 +271,11 @@ test("360px: домашняя форма, лобби и ввод слова — 
     await expect(wordInput).toHaveValue("телескоп");
     await expectNoHorizontalOverflow(page);
 
+    await expect(wordInput).not.toBeEditable();
+    const edit = page.getByRole("button", { name: "Изменить слово" });
+    await expectMeasuredTarget(edit, "ввод слова: изменить");
+    await edit.click();
+    await expect(wordInput).toBeEditable();
     // Поле ввода и его действие доступны при открытой клавиатуре.
     await expectReachableWithKeyboardOpen(page, wordInput, "ввод слова: поле", [
       { locator: saveButton, label: "ввод слова: сохранение" },
@@ -378,11 +385,13 @@ test("360px: игра, диалоги и финал — клавиатура в 
     // --- FINISHED: карточки, финальные цели, без таблицы и горизонтального скролла ---
     await petya.post(`${API_PREFIX}/${code}/guessed`, { headers: originHeaders });
     await vanya.post(`${API_PREFIX}/${code}/guessed`, { headers: originHeaders });
-    await expect(page.getByRole("heading", { name: "Игра завершена" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Итоги игры" })).toBeVisible();
     await expect(page.getByText("Победитель")).toBeVisible();
     // Хост видит обе финальные цели: повторный раунд и выход в главное меню.
     const restartTarget = page.getByRole("button", { name: "Сыграть ещё с этим составом" });
     const mainMenuTarget = page.getByRole("button", { name: "В главное меню" });
+    await expect(page.locator(".actionbar")).toHaveCSS("position", "sticky");
+    await expectWithinViewport(mainMenuTarget, "финал: закреплённый выход", VIEWPORT_HEIGHT);
     await expectMeasuredTarget(restartTarget, "финал: повторный раунд");
     await expectMeasuredTarget(mainMenuTarget, "финал: главное меню");
     await expectNoHorizontalOverflow(page);
@@ -398,6 +407,8 @@ test("360px: игра, диалоги и финал — клавиатура в 
       );
     }
     await expect(page.getByRole("heading", { name: "Все слова" })).toBeVisible();
+    await page.locator("summary").filter({ hasText: "Все слова" }).click();
+    await expect(page.locator("details[open] ul")).toBeVisible();
     await expect(page.getByRole("button", { name: "Я угадал" })).toHaveCount(0);
 
     expect(consoleErrors).toEqual([]);

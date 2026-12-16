@@ -1,4 +1,5 @@
 import "server-only";
+import { startBlockReasonFor } from "@/server/core/games/eligibility";
 
 import type { GameResult } from "@/generated/prisma/client";
 import { runGameCommand, requireHost, requireLobby, requireMember } from "@/server/core/games/command";
@@ -36,8 +37,8 @@ import { projectWordChainState } from "./projection";
 // и правил WORD_CHAIN.
 export const wordChainGameDefinition: GameDefinition = {
   type: "WORD_CHAIN",
-  minPlayers: 3,
-  maxPlayers: 12,
+  minPlayers: MIN_PLAYERS,
+  maxPlayers: MAX_PLAYERS,
   createGame: createWordChainGame,
   updateSettings: updateWordChainSettings,
   resetAttempt: resetWordChainAttempt,
@@ -82,13 +83,14 @@ export async function startWordChain(input: {
         orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
         select: { id: true, isReady: true },
       });
-      if (players.length < MIN_PLAYERS) {
+      const reason = startBlockReasonFor(players, wordChainGameDefinition);
+      if (reason === "NOT_ENOUGH_PLAYERS") {
         throw new GameCommandError("NOT_ENOUGH_PLAYERS", 409, "Для запуска нужно минимум три участника");
       }
-      if (players.length > MAX_PLAYERS) {
+      if (reason === "GAME_FULL") {
         throw new GameCommandError("GAME_FULL", 409, `В комнате уже ${MAX_PLAYERS} игроков`);
       }
-      if (!players.every((player) => player.isReady)) {
+      if (reason === "NOT_ALL_READY") {
         throw new GameCommandError("NOT_ALL_READY", 409, "Не все участники готовы");
       }
 
@@ -101,9 +103,10 @@ export async function startWordChain(input: {
       await tx.wordAssignment.createMany({
         data: pairs.map((pair) => ({ gameId: game.id, ...pair })),
       });
+      const startedAt = new Date();
       await tx.game.update({
         where: { id: game.id },
-        data: { status: "ACTIVE", startedAt: new Date() },
+        data: { status: "ACTIVE", startedAt, lastStartedAt: startedAt },
       });
       await tx.wordChainGame.update({
         where: { gameId: game.id },

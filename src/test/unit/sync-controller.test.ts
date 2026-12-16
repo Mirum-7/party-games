@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApiClientError, type SyncFetch } from "@/components/game/api-client";
+import { ApiClientError, type SyncFetch } from "@/features/room/api/api-client";
 import {
   GameSyncController,
   MUTATION_CANCELLED_MESSAGE,
   MUTATION_PENDING_MESSAGE,
   REFRESH_FAILED_MESSAGE,
   type EventSourceLike,
-} from "@/components/game/sync-controller";
-import type { GameStateResponse } from "@/shared/contracts/game";
+  type GameSyncControllerOptions,
+} from "@/features/room/sync/sync-controller";
+import { makeGameState } from "./playing-fixture";
 
 const STATE_URL = "/api/v1/games/k7q2/state";
 const EVENTS_URL = "/api/v1/games/k7q2/events";
@@ -72,6 +73,7 @@ function jsonResponse(status: number, body: unknown): Response {
 type FakeEventSource = EventSourceLike & {
   url: string;
   closed: boolean;
+  readyState: number;
   emitOpen(): void;
   emitError(): void;
   emitGameChanged(data: string): void;
@@ -85,6 +87,7 @@ function createFakeEventSourceFactory() {
     const source: FakeEventSource = {
       url,
       closed: false,
+      readyState: 0,
       onopen: null,
       onerror: null,
       addEventListener(type, listener) {
@@ -99,6 +102,7 @@ function createFakeEventSourceFactory() {
         source.closed = true;
       },
       emitOpen() {
+        source.readyState = 1;
         source.onopen?.(new Event("open"));
       },
       emitError() {
@@ -117,49 +121,10 @@ function createFakeEventSourceFactory() {
   return { factory, created };
 }
 
-function makeGameState(revision: number): GameStateResponse {
-  return {
-    game: {
-      code: "K7Q2",
-      type: "WORD_CHAIN",
-      phase: "PLAYING",
-      revision,
-      minPlayers: 3,
-      maxPlayers: 12,
-      settings: { hideTargetNamesDuringSetup: true },
-      startedAt: "2026-11-22T10:00:00.000Z",
-      playingStartedAt: "2026-11-22T10:05:00.000Z",
-      finishedAt: null,
-    },
-    viewer: { playerId: "player-1" },
-    players: [
-      {
-        id: "player-1",
-        name: "Маша",
-        isHost: true,
-        isReady: true,
-        hasSubmittedWord: true,
-        hasGuessed: false,
-      },
-    ],
-    setup: null,
-    hints: null,
-    results: null,
-    capabilities: {
-      canEditSettings: false,
-      canManagePlayers: false,
-      canStart: false,
-      canSubmitWord: false,
-      canMarkGuessed: true,
-      canFinish: false,
-      canCancel: false,
-      canRestart: false,
-      canLeave: true,
-    },
-  };
-}
-
-function setup(options?: { initialRevision?: number }) {
+function setup(options?: {
+  initialRevision?: number;
+  scheduleRetry?: GameSyncControllerOptions["scheduleRetry"];
+}) {
   const fetchMock = createFakeFetch();
   const eventSources = createFakeEventSourceFactory();
   const controller = new GameSyncController({
@@ -167,6 +132,7 @@ function setup(options?: { initialRevision?: number }) {
     initialState: makeGameState(options?.initialRevision ?? 1),
     fetcher: fetchMock.fetcher,
     createEventSource: eventSources.factory,
+    scheduleRetry: options?.scheduleRetry,
   });
   return { controller, fetchMock, eventSources };
 }
@@ -271,7 +237,7 @@ describe("GameSyncController", () => {
     const snapshot = controller.getSnapshot();
     expect(snapshot.connectionStatus).toBe("reconnecting");
     expect(snapshot.game).toBe(initialGame);
-    expect(snapshot.game.players).toHaveLength(1);
+    expect(snapshot.game.players).toHaveLength(3);
   });
 
   test("сбой refresh сохраняет последнее удачное состояние и ставит общую русскую ошибку", async () => {
@@ -289,9 +255,10 @@ describe("GameSyncController", () => {
     const snapshot = controller.getSnapshot();
     expect(snapshot.game.game.revision).toBe(3);
     expect(snapshot.errorMessage).toBe(REFRESH_FAILED_MESSAGE);
+    controller.close();
   });
 
-  test("устаревший ответ предыдущего refresh не перезаписывает более новое состояние", async () => {
+  test("серия SSE во время refresh требует ещё один GET до максимальной ревизии", async () => {
     const { controller, fetchMock, eventSources } = setup();
     controller.start();
     const source = eventSources.created[0]!;
@@ -299,14 +266,136 @@ describe("GameSyncController", () => {
     const first = fetchMock.nextPending();
 
     source.emitGameChanged(JSON.stringify({ revision: 5 }));
-    const second = fetchMock.nextPending();
-    expect(first.call.init?.signal?.aborted).toBe(true);
+    source.emitGameChanged(JSON.stringify({ revision: 3 }));
+    expect(fetchMock.pendingCount()).toBe(0);
+    expect(first.call.init?.signal?.aborted).toBe(false);
 
-    second.deferred.resolve(jsonResponse(200, makeGameState(5)));
     first.deferred.resolve(jsonResponse(200, makeGameState(4)));
     await flush();
-
+    expect(fetchMock.pendingCount()).toBe(1);
+    source.emitGameChanged(JSON.stringify({ revision: 5 }));
+    fetchMock.nextPending().deferred.resolve(jsonResponse(200, makeGameState(5)));
+    await flush();
     expect(controller.getSnapshot().game.game.revision).toBe(5);
+    expect(stateCalls(fetchMock)).toHaveLength(2);
+  });
+
+  test("повторяет только GET при сетевой ошибке и 5xx с паузой до 15 с, успех сбрасывает паузу", async () => {
+    const delays: number[] = [];
+    let retry: (() => void) | undefined;
+    const { controller, fetchMock } = setup({
+      scheduleRetry(callback, delay) {
+        delays.push(delay);
+        retry = callback;
+        return () => {
+          retry = undefined;
+        };
+      },
+    });
+    controller.start();
+    const first = controller.refresh();
+    expect(controller.refresh()).toBe(first);
+    fetchMock.nextPending().deferred.reject(new TypeError("offline"));
+    await first;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      retry!();
+      fetchMock.nextPending().deferred.resolve(new Response(null, { status: 503 }));
+      await flush();
+    }
+    expect(delays).toEqual([1000, 2000, 4000, 8000, 15000, 15000]);
+    expect(controller.getSnapshot().refreshError).toBe(REFRESH_FAILED_MESSAGE);
+    retry!();
+    fetchMock.nextPending().deferred.resolve(jsonResponse(200, makeGameState(1)));
+    await flush();
+    expect(controller.getSnapshot().errorMessage).toBeNull();
+    expect(retry).toBeUndefined();
+
+    const mutation = controller.mutate("POST", "/guessed");
+    fetchMock.nextPending().deferred.reject(new TypeError("offline"));
+    await expect(mutation).rejects.toBeInstanceOf(ApiClientError);
+    expect(retry).toBeUndefined();
+
+    const refresh = controller.refresh();
+    fetchMock.nextPending().deferred.reject(new TypeError("offline"));
+    await refresh;
+    expect(delays.at(-1)).toBe(1000);
+    controller.close();
+    expect(retry).toBeUndefined();
+  });
+
+  test("4xx и некорректный DTO не запускают таймер, потеря доступа останавливает SSE и GET", async () => {
+    for (const status of [200, 400, 401, 403, 404, 429]) {
+      let scheduled = false;
+      const { controller, fetchMock, eventSources } = setup({
+        scheduleRetry() {
+          scheduled = true;
+          return () => {};
+        },
+      });
+      controller.start();
+      const request = controller.refresh();
+      fetchMock.nextPending().deferred.resolve(jsonResponse(status, {}));
+      await request;
+      expect(scheduled).toBe(false);
+      const unavailable = [401, 403, 404].includes(status);
+      expect(controller.getSnapshot().unavailable).toBe(unavailable);
+      expect(eventSources.created[0]!.closed).toBe(unavailable);
+      if (unavailable) {
+        await controller.refresh();
+        expect(stateCalls(fetchMock)).toHaveLength(1);
+      }
+      controller.close();
+    }
+  });
+
+  test("CLOSED проверяет доступ и восстанавливает поток с ограниченной частотой", async () => {
+    const delays: number[] = [];
+    let reconnect: (() => void) | undefined;
+    const { controller, fetchMock, eventSources } = setup({
+      scheduleRetry(callback, delay) {
+        delays.push(delay);
+        reconnect = callback;
+        return () => {
+          reconnect = undefined;
+        };
+      },
+    });
+    controller.start();
+    for (const [i, delay] of [1000, 2000, 4000, 8000, 15000, 15000].entries()) {
+      const source = eventSources.created[i]!;
+      source.readyState = 2;
+      source.emitError();
+      fetchMock.nextPending().deferred.resolve(jsonResponse(200, makeGameState(i + 2)));
+      await flush();
+      expect(eventSources.created).toHaveLength(i + 1);
+      expect(delays.at(-1)).toBe(delay);
+      reconnect!();
+      expect(source.closed).toBe(true);
+    }
+    const source = eventSources.created.at(-1)!;
+    source.emitOpen();
+    fetchMock.nextPending().deferred.resolve(jsonResponse(200, makeGameState(8)));
+    await flush();
+    source.readyState = 2;
+    source.emitError();
+    fetchMock.nextPending().deferred.resolve(jsonResponse(200, makeGameState(9)));
+    await flush();
+    expect(delays.at(-1)).toBe(1000);
+    controller.close();
+    expect(reconnect).toBeUndefined();
+  });
+
+  test("CLOSED при потере доступа останавливает синхронизацию", async () => {
+    const { controller, fetchMock, eventSources } = setup();
+    controller.start();
+    const source = eventSources.created[0]!;
+    source.readyState = 2;
+    source.emitError();
+    fetchMock.nextPending().deferred.resolve(jsonResponse(401, {}));
+    await flush();
+    expect(controller.getSnapshot().unavailable).toBe(true);
+    expect(source.closed).toBe(true);
+    expect(eventSources.created).toHaveLength(1);
   });
 
   test("close во время выполнения refresh отменяет запрос и отбрасывает поздний ответ", async () => {
@@ -403,9 +492,13 @@ describe("GameSyncController", () => {
     await flush();
 
     const mutation = controller.mutate("POST", "/guessed");
-    fetchMock.nextPending().deferred.resolve(
-      jsonResponse(409, { error: { code: "INVALID_GAME_STATE", message: "Сейчас нельзя отметить угадывание" } }),
-    );
+    fetchMock
+      .nextPending()
+      .deferred.resolve(
+        jsonResponse(409, {
+          error: { code: "INVALID_GAME_STATE", message: "Сейчас нельзя отметить угадывание" },
+        }),
+      );
 
     const error = await mutation.then(
       () => null,
@@ -522,4 +615,28 @@ describe("GameSyncController", () => {
     expect(source.onopen).toBeNull();
     expect(source.onerror).toBeNull();
   });
+});
+
+test("зависший GET после сна прерывается по таймауту, повтор получает новую ревизию", async () => {
+  let calls = 0;
+  const controller = new GameSyncController({
+    code: "K7Q2DF",
+    initialState: makeGameState(1),
+    refreshTimeoutMs: 10,
+    fetcher: async (_, init) => {
+      if (++calls > 1) return jsonResponse(200, makeGameState(2));
+      return new Promise((_, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("Timeout", "AbortError"))),
+      );
+    },
+  });
+  try {
+    await controller.refresh();
+    expect(controller.getSnapshot().refreshError).toBe(REFRESH_FAILED_MESSAGE);
+    await controller.refresh();
+    expect(controller.getSnapshot().game.game.revision).toBe(2);
+    expect(controller.getSnapshot().refreshError).toBeNull();
+  } finally {
+    controller.close();
+  }
 });

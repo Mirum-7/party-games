@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { cleanupGames } from "@/server/core/games/cleanup";
 import { GameCommandError } from "@/server/core/games/errors";
 import type { GameErrorCode, GameErrorStatus } from "@/server/core/games/errors";
 import { createGame, joinGame, updateSettings } from "@/server/core/games/service";
@@ -159,6 +160,7 @@ describe("restartWordChain", () => {
     });
     expect(after.status).toBe("LOBBY");
     expect(after.startedAt).toBeNull();
+    expect(after.lastStartedAt).toEqual(before.startedAt);
     expect(after.finishedAt).toBeNull();
     expect(after.wordChain?.phase).toBeNull();
     expect(after.wordChain?.playingStartedAt).toBeNull();
@@ -333,3 +335,76 @@ async function startPlayingPhase(room: ReadyRoom): Promise<void> {
     });
   }
 }
+
+describe("cleanupGames", () => {
+  const cutoff = new Date("2020-01-01T00:00:00Z");
+  const options = {
+    now: new Date("2020-01-08T00:00:00Z"),
+    resolveDefinition: getGameDefinition,
+    dryRun: false,
+  };
+
+  test("граница семи суток, две страницы, dry-run и повторная очистка", async () => {
+    await prisma.game.createMany({
+      data: Array.from({ length: 101 }, (_, index) => ({
+        code: String(index).padStart(6, "A"),
+        type: "WORD_CHAIN" as const,
+        status: "LOBBY" as const,
+        createdAt: cutoff,
+      })),
+    });
+    const room = await createReadyRoom(["Маша", "Петя", "Ваня"]);
+    await prisma.game.update({
+      where: { id: room.gameId },
+      data: { createdAt: cutoff, lastStartedAt: new Date(cutoff.getTime() + 1) },
+    });
+    expect(await cleanupGames({ ...options, dryRun: true })).toEqual({
+      candidates: 101, deleted: 0, skipped: 0,
+    });
+    expect(await prisma.game.count()).toBe(102);
+    expect((await cleanupGames(options)).deleted).toBe(101);
+    expect((await cleanupGames(options)).candidates).toBe(0);
+    expect((await loadGame(room.gameId)).players).toHaveLength(3);
+  });
+
+  test("две очистки удаляют FINISHED вместе со всеми связями ровно один раз", async () => {
+    await createFinishedRoom(["Маша", "Петя", "Ваня"]);
+    await prisma.game.updateMany({ data: { createdAt: cutoff, startedAt: cutoff, lastStartedAt: cutoff } });
+    const [a, b] = await Promise.all([cleanupGames(options), cleanupGames(options)]);
+    expect(a.deleted + b.deleted).toBe(1);
+    expect(await prisma.game.count()).toBe(0);
+    expect(await prisma.player.count()).toBe(0);
+    expect(await prisma.gameResult.count()).toBe(0);
+    expect(await prisma.wordChainGame.count()).toBe(0);
+    expect(await prisma.wordAssignment.count()).toBe(0);
+  });
+
+  test("новый старт между выборкой и блокировкой защищает комнату", async () => {
+    const rooms = [
+      await createFinishedRoom(["Маша", "Петя", "Ваня"]),
+      await createFinishedRoom(["Маша", "Петя", "Ваня"]),
+    ].sort((a, b) => a.gameId.localeCompare(b.gameId));
+    await prisma.game.updateMany({ data: { createdAt: cutoff, startedAt: cutoff, lastStartedAt: cutoff } });
+    const room = rooms[1]!;
+    const host = { code: room.code, playerId: room.hostId, realtime: createSpyRealtime().realtime };
+    await restartWordChain(host);
+    for (const playerId of room.playerIds) {
+      await setReadiness({ ...host, playerId, ready: true });
+    }
+    const result = await cleanupGames({
+      ...options,
+      resolveDefinition: () => ({
+        ...definition,
+        async resetAttempt(tx, id) {
+          await startWordChain(host);
+          await definition.resetAttempt(tx, id);
+        },
+      }),
+    });
+    expect(result).toEqual({ candidates: 2, deleted: 1, skipped: 1 });
+    const game = await loadGame(room.gameId);
+    expect(game.status).toBe("ACTIVE");
+    expect(game.lastStartedAt!.getTime()).toBeGreaterThan(cutoff.getTime());
+    expect((await cleanupGames({ ...options, now: new Date("2099-01-01") })).candidates).toBe(0);
+  });
+});

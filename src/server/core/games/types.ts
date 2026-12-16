@@ -24,7 +24,7 @@ export type GameProjectInput = {
 // переопределить через свою проекцию.
 export type CoreOwnedCapabilities = Pick<
   Capabilities,
-  "canEditSettings" | "canManagePlayers" | "canStart" | "canRestart" | "canLeave"
+  "canEditSettings" | "canManagePlayers" | "startBlockReason" | "canStart" | "canRestart" | "canLeave"
 >;
 
 // Capabilities, которые игровой модуль вправе выставлять в своей проекции.

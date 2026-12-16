@@ -57,6 +57,6 @@ describe("E2E disposable database", () => {
         process.env.E2E_DATABASE_URL = original;
       }
     }
-    expect(resolveE2eDatabaseUrl()).toBe(DEFAULT_E2E_DATABASE_URL);
+    expect(resolveE2eDatabaseUrl()).toBe(original ?? DEFAULT_E2E_DATABASE_URL);
   });
 });

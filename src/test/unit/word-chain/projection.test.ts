@@ -164,6 +164,7 @@ function buildInput(options: InputOptions): Omit<WordChainProjectionInput, "view
     createdAt: T0,
     updatedAt: T0,
     startedAt: options.status === "LOBBY" ? null : T0,
+    lastStartedAt: options.status === "LOBBY" ? null : T0,
     finishedAt: options.status === "FINISHED" ? FINISHED_AT : null,
   };
   const wordChain: WordChainGame = {

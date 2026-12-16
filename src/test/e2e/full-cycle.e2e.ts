@@ -1,3 +1,4 @@
+import { watchConsole } from "./watch-console";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import type { GameStateResponse } from "../../shared/contracts/game";
@@ -15,19 +16,6 @@ const WORDS: Record<(typeof NAMES)[number], string> = {
   Ваня: "телескоп",
   Саша: "барабан",
 };
-
-function watchConsole(page: Page, errors: string[]): void {
-  page.on("console", (message) => {
-    if (message.type() !== "error") return;
-    // Браузер сам логирует неуспешные fetch как "Failed to load resource";
-    // ожидаемые API-ошибки утверждениями на UI, здесь — только ошибки приложения.
-    if (message.text().startsWith("Failed to load resource")) return;
-    errors.push(message.text());
-  });
-  page.on("pageerror", (error) => {
-    errors.push(String(error));
-  });
-}
 
 type Player = { name: (typeof NAMES)[number]; page: Page };
 
@@ -78,7 +66,7 @@ async function guessOwnWord(page: Page): Promise<void> {
   await expect(
     page
       .getByText("Теперь вы зритель")
-      .or(page.getByRole("heading", { name: "Игра завершена" })),
+      .or(page.getByRole("heading", { name: "Итоги игры" })),
   ).toBeVisible();
 }
 
@@ -237,7 +225,7 @@ test("полный цикл WORD_CHAIN: четыре контекста от л�
 
     // Последнее угадывание завершает игру у всех.
     for (const player of players) {
-      await expect(player.page.getByRole("heading", { name: "Игра завершена" })).toBeVisible();
+      await expect(player.page.getByRole("heading", { name: "Итоги игры" })).toBeVisible();
     }
     await expectNoHorizontalOverflow(vanya.page, 360);
 
@@ -260,6 +248,8 @@ test("полный цикл WORD_CHAIN: четыре контекста от л�
       }
       // После финала все слова раскрыты.
       await expect(player.page.getByRole("heading", { name: "Все слова" })).toBeVisible();
+      await player.page.locator("summary").filter({ hasText: "Все слова" }).click();
+      await expect(player.page.locator("details[open] ul")).toBeVisible();
       for (const name of NAMES) {
         await expect(player.page.locator("body")).toContainText(WORDS[name]);
       }
@@ -267,7 +257,7 @@ test("полный цикл WORD_CHAIN: четыре контекста от л�
 
     // Перезагрузка после финала сохраняет личность и результаты.
     await masha.page.reload();
-    await expect(masha.page.getByRole("heading", { name: "Игра завершена" })).toBeVisible();
+    await expect(masha.page.getByRole("heading", { name: "Итоги игры" })).toBeVisible();
     await expect(masha.page.locator("ol > li").first()).toContainText("1 место");
 
     expect(consoleErrors).toEqual([]);

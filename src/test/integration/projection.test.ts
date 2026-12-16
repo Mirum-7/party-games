@@ -201,6 +201,7 @@ function capabilities(partial: Partial<Capabilities>): Capabilities {
   return {
     canEditSettings: false,
     canManagePlayers: false,
+    startBlockReason: null,
     canStart: false,
     canSubmitWord: false,
     canMarkGuessed: false,
@@ -314,7 +315,7 @@ describe("getGameState: LOBBY", () => {
 
     const host = await getGameState(room.code, room.playerIds.masha);
     expect(host.capabilities).toEqual(
-      capabilities({ canEditSettings: true, canManagePlayers: true, canLeave: true }),
+      capabilities({ canEditSettings: true, canManagePlayers: true, canLeave: true, startBlockReason:"NOT_ALL_READY" }),
     );
   });
 

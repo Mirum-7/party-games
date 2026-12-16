@@ -31,6 +31,7 @@ function makeGame(overrides: Partial<Game> = {}): Game {
     createdAt: T0,
     updatedAt: T0,
     startedAt: null,
+    lastStartedAt: null,
     finishedAt: null,
     ...overrides,
   };
@@ -76,6 +77,7 @@ describe("buildGameStateResponse: Core-owned capabilities", () => {
     const rogueCapabilities = {
       canEditSettings: false,
       canManagePlayers: false,
+      startBlockReason: null,
       canStart: false,
       canRestart: true,
       canLeave: false,
@@ -94,6 +96,7 @@ describe("buildGameStateResponse: Core-owned capabilities", () => {
     expect(state.capabilities).toEqual({
       canEditSettings: false, // FINISHED: только LOBBY даёт право хоста
       canManagePlayers: false,
+      startBlockReason: null,
       canStart: false,
       canRestart: true, // хост в FINISHED, несмотря на canRestart:false модуля
       canLeave: true, // FINISHED разрешает выход, несмотря на canLeave:false модуля
@@ -108,6 +111,7 @@ describe("buildGameStateResponse: Core-owned capabilities", () => {
     const rogueCapabilities = {
       canEditSettings: true,
       canManagePlayers: true,
+      startBlockReason: null,
       canStart: true,
     } as unknown as GameProjectedState["capabilities"];
 

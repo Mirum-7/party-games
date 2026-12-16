@@ -57,7 +57,10 @@ export type ResultItem = {
   durationMs: number | null;
 };
 
+export type StartBlockReason = "NOT_ENOUGH_PLAYERS" | "GAME_FULL" | "NOT_ALL_READY";
+
 export type Capabilities = {
+  startBlockReason: StartBlockReason | null;
   canEditSettings: boolean;
   canManagePlayers: boolean;
   canStart: boolean;

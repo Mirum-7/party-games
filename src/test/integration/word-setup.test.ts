@@ -133,6 +133,7 @@ describe("startWordChain", () => {
     const game = await loadGame(room.gameId);
     expect(game.status).toBe("ACTIVE");
     expect(game.startedAt).not.toBeNull();
+    expect(game.lastStartedAt).toEqual(game.startedAt);
     expect(game.revision).toBe(room.baseRevision + 1);
     expect(game.wordChain?.phase).toBe("ASSIGNING_WORDS");
 
@@ -697,7 +698,7 @@ describe("cancelWordChain", () => {
     await prisma.gameResult.create({
       data: { gameId: room.gameId, playerId: room.playerIds[1]!, place: null, score: 0 },
     });
-    const revisionBeforeCancel = (await loadGame(room.gameId)).revision;
+    const { revision: revisionBeforeCancel, startedAt } = await loadGame(room.gameId);
 
     const result = await cancelWordChain({
       code: room.code,
@@ -711,6 +712,7 @@ describe("cancelWordChain", () => {
     const game = await loadGame(room.gameId);
     expect(game.status).toBe("LOBBY");
     expect(game.startedAt).toBeNull();
+    expect(game.lastStartedAt).toEqual(startedAt);
     expect(game.finishedAt).toBeNull();
     expect(game.revision).toBe(revisionBeforeCancel + 1);
     expect(game.hostPlayerId).toBe(room.hostId);
