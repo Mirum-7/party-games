@@ -1,5 +1,5 @@
 import { watchConsole } from "./watch-console";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 
 import type { GameStateResponse } from "../../shared/contracts/game";
 import {
@@ -323,99 +323,66 @@ test("разрыв SSE: пропущенное событие восстанав
   const petya = await newScenarioContext();
   const vanya = await newScenarioContext();
 
-  // Журнал сетевых событий — доказательство переподключения, а не только
-  // итоговый текст: порядок успешных /events и /state после восстановления.
-  type NetEvent =
-    | { kind: "events-request" }
-    | { kind: "events-failed" }
-    | { kind: "events-200" }
-    | { kind: "state-200"; revision: number };
-  const networkLog: NetEvent[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/events")) networkLog.push({ kind: "events-request" });
-  });
-  page.on("requestfailed", (request) => {
-    if (request.url().endsWith("/events")) networkLog.push({ kind: "events-failed" });
-  });
-  page.on("response", (response) => {
-    const url = response.url();
-    if (url.endsWith("/events") && response.status() === 200) {
-      networkLog.push({ kind: "events-200" });
-    }
-    if (url.endsWith("/state") && response.status() === 200) {
-      void response
-        .json()
-        .then((body) => {
-          networkLog.push({
-            kind: "state-200",
-            revision: (body as GameStateResponse).game.revision,
-          });
-        })
-        .catch(() => {});
-    }
-  });
-
-  const eventsRoute = "**/api/v1/games/*/events";
-
   try {
     const code = await createRoomWithHostViaUi(page);
     await joinGameViaApi(petya, code, "Петя");
     await joinGameViaApi(vanya, code, "Ваня");
     await expect(page.getByText("Участники (3/12)")).toBeVisible();
-
-    // Здоровое соединение: индикатор «В сети», поток открыт.
     await expect(page.getByText("В сети", { exact: true })).toBeVisible();
-    const beforeBlock = networkLog.length;
-    expect(networkLog.slice(0, beforeBlock).some((event) => event.kind === "events-200")).toBe(true);
 
-    // Обрыв: новые запросы /events рвём на уровне маршрутизации.
-    await mashaContext.route(eventsRoute, (route) => void route.abort());
-    await page.reload();
+    const eventsUrl = `${APP_ORIGIN}${API_PREFIX}/${code}/events`;
+    const stateUrl = `${APP_ORIGIN}${API_PREFIX}/${code}/state`;
+    const disconnectedState = await fetchStateInPage(page, code);
+    let reconnecting = false;
+    let streamReopened = false;
+    page.on("response", (response) => {
+      if (reconnecting && response.url() === eventsUrl && response.status() === 200) {
+        streamReopened = true;
+      }
+    });
+
+    // При обрыве разрешены фоновые /state (pageshow, проверка сессии).
+    // До открытия потока отдаём им последний известный снимок, чтобы
+    // фоновое чтение не восстановило пропущенное изменение раньше SSE.
+    const stateRequestsAfterReopen = new WeakSet<Request>();
+    await page.route(stateUrl, (route) => {
+      if (streamReopened) {
+        stateRequestsAfterReopen.add(route.request());
+        return route.continue();
+      }
+      return route.fulfill({ json: disconnectedState });
+    });
+    const blockedStreams = new WeakSet<Request>();
+    await mashaContext.route(eventsUrl, (route) => {
+      blockedStreams.add(route.request());
+      return route.abort();
+    });
+    await Promise.all([
+      page.waitForEvent("requestfailed", (request) => blockedStreams.has(request)),
+      page.reload(),
+    ]);
     await expect(page.getByText("Восстанавливаем соединение…", { exact: true })).toBeVisible();
-    await expect
-      .poll(
-        () => networkLog.filter((event) => event.kind === "events-failed").length,
-        { message: "запросы /events обрываются" },
-      )
-      .toBeGreaterThan(0);
-    const logAfterReload = networkLog.length;
 
-    // Мутация другого игрока, пока событие не может дойти: событие пропущено.
+    // Петя готов на сервере, но отключённый клиент ещё видит прежнее состояние.
     const petyaReady = await setReadyViaApi(petya, code);
-    await page.waitForTimeout(500);
-    // За окном обрыва не было ни одного успешного /state: клиент ещё не знает
-    // о новой ревизии, UI по-прежнему показывает Петю неготовым.
-    const stateDuringBlock = networkLog
-      .slice(logAfterReload)
-      .filter((event) => event.kind === "state-200");
-    expect(stateDuringBlock).toEqual([]);
+    expect(petyaReady.game.revision).toBeGreaterThan(disconnectedState.game.revision);
     await expect(
       page.getByRole("listitem").filter({ hasText: "Петя" }).getByText("Пока не готов", { exact: true }),
     ).toBeVisible();
 
-    // Восстановление маршрута: авто-retry EventSource открывает поток заново,
-    // open контроллера выполняет полный /state — пропущенное событие наверстано.
-    await mashaContext.unroute(eventsRoute);
+    // Ждём именно новый запрос после открытия потока, а не поздний
+    // ответ на чтение, начатое во время обрыва.
+    reconnecting = true;
+    await Promise.all([
+      page.waitForResponse(async (response) => {
+        if (response.url() !== stateUrl || response.status() !== 200) return false;
+        if (!stateRequestsAfterReopen.has(response.request())) return false;
+        const body = (await response.json()) as GameStateResponse;
+        return body.game.revision === petyaReady.game.revision;
+      }),
+      mashaContext.unroute(eventsUrl),
+    ]);
     await expect(page.getByText("В сети", { exact: true })).toBeVisible();
-
-    await expect
-      .poll(
-        () => {
-          const log = networkLog;
-          const lastEventsOpen = log.map((event, index) => ({ event, index })).filter(
-            (entry) => entry.event.kind === "events-200",
-          ).at(-1);
-          if (lastEventsOpen === undefined) return false;
-          return log
-            .slice(lastEventsOpen.index + 1)
-            .some(
-              (event) =>
-                event.kind === "state-200" && event.revision === petyaReady.game.revision,
-            );
-        },
-        { message: "после открытия потока выполнен полный /state с новой ревизией" },
-      )
-      .toBe(true);
 
     // Итоговое состояние — новейшее, участники без дублей, хост не перешёл.
     await expect(
